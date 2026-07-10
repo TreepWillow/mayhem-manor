@@ -1,5 +1,5 @@
 # mayhem-manor
-video game project about shared possession of a body to escape a mansion
+video game project about ghost competing for possession of a body to escape a mansion
 
 
 
