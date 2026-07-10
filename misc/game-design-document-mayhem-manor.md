@@ -6,11 +6,11 @@
 
 ### **Game Concept / Elevator Pitch**
 
-- An 2-8 player multiplayer party game about ghosts fighting over a body to escape a haunted house. Players trigger traps on each other to have a turn of avoiding traps and winning.
+- An 2-8 player multiplayer party game about ghosts fighting for control over a body to escape a haunted manor. Players trigger traps on each other to have a turn of avoiding traps and winning.
 
 ### **Genre**
 
-- Multiplayer Party game, Fast paced fun, Couch Competitive, Haunted Mansion, Trapper, death run
+- Multiplayer Party game, Fast paced fun, Haunted Mansion, Trapper death run
 
 ### **Target Platform(s)**
 
@@ -22,7 +22,8 @@
 
 ### **Unique Selling Points (USP)**
 
-- It is a fast paced multiplayer competitive game themed around trap triggering    
+- A fast paced King Of The Hill style trap triggering game
+- Haunted Manor Theme
 
 ## **2. Core Gameplay**
 
@@ -71,11 +72,11 @@ Player Actions
 - Movement
 	- ([[Body]]) Can walk around the map
 	- ([[Ghost]]) Can walk around the map
-	- ([[Possessing Object]]) (Ghost) Cannot walk around the map
+	- ([[Possessing Object]]) ([[Ghost]]) Cannot walk around the map
     
 - Abilities / Skills
-	- ([[Body]]) Can Dodge [[Object]] Triggers
-	- ([[Ghost]]) Can Possess closest [[Object]]
+	- ([[Body]]) Can Dodge [[Object]] Triggers and Use [[Body Roles]] Abilities
+	- ([[Ghost]]) Can Possess closest [[Object]] and Use [[Ghost Roles]] Abilities
 	- ([[Possessing Object]]) ([[Ghost]]) Can Trigger Ability of Possessed [[Object]]
     
 - [[Sanity]] Bar
@@ -83,22 +84,23 @@ Player Actions
 
 ### **Failure & Success Conditions**
 
-- Win Condition: Once a player has collected all of their memory fragments and leave the house with control of the body they win and the rest of the players lose
+- Classic Mode: Once a player has collected all of their memory fragments and leave the house with control of the body they win and the rest of the players lose
+- Other game modes have different conditions
 
 ## **4. Story & Narrative
 
 ### **Story Summary**
 
-- A Human walks into a Large decrepit manor as part of a dare and ends up becoming possessed by the ghosts that live inside. The ghosts are trying to escape by collecting all of their memory fragments and then leaving the house. They do so by possessing the body of the human and going around the house to collect the memory fragments and then walking to the front door.
+- A Human walks into a Large decrepit manor as part of a dare and ends up becoming possessed by the ghosts that live inside. The ghosts are trying to escape the manor by collecting all of their memory fragments and then leaving the house. They do so by possessing the body of the human and going around the house to collect the memory fragments and then walking to the front door.
 
 
 ## **5. Level Design**
 
 ### **Map Structure**
 
-- The game is played on a 2D top down view
 - [[Memory Fragments]] are placed around the map.
 - The map has rooms, hallways, and everything a manor would have.
+- There is only one floor unless we have teleporting hallways for getting to another floor.
 - Each room has objects in it based on the type of room it is
 ### **Environmental Mechanics**
 
@@ -106,40 +108,49 @@ Player Actions
 
 ## **6. Art & Visual Style**
 
-Defines how the game looks.
-
 ### **Art Style**
 
-- 2D top down
+- 2D top down OR slightly angled top down 3
 - Haunted mansion
+- The art style is smooth or Pixel 
 
 ### **UI / HUD**
 
 - In Game
-	- [[Sanity]] Bar on the top of the screen, current body indicator, and indicator on who will be the next body from majority damage dealt and proximity check
-	- Ability options in bottom corner of screen. Cool downs and names and key bind (hover over to get descriptions box to appear). Will be a box that goes grey when used and slowly fills up when recharging the cool down.
-		- Dodge/Possess
+	- [[Sanity]] Bar on the top of the screen, current body indicator, and indicator on who will be the next body (majority damage dealt and proximity check)
+	- Ability options in bottom right corner of screen. Cool downs and names and key bind (hover over to get descriptions box to appear). Will be a box that goes grey when used and slowly fills up when recharging the cool down.
+		- Dodge ([[Body]]) /Possess ([[Ghost]])
 		- Primary Ability
 		- Secondary Ability
     
 - Menus
 	- Main Menu
-		- Role Selections
+		- Player Name/Color Choice
+		- Lobby Create and Join
+			- Create
+			- Join
+				- List of Lobbies
+		- Options Button
+	- Lobby Menu
+		- Map Selection
+		- Role Selections //This might be put into Main Menu
 			- [[Body Roles]]
 			- [[Ghost Roles]]
+		- Ready Up Button
+		- Play
 	- Pause Menu
 			- Exit to Main Menu
 			- Options
 				- Sounds
 				- Visuals
-				- 
+				- Graphics
 
 
 ## **7. Audio Design**
 
 ### **Music**
 
-- Style and mood: Haunted Mansion
+- Style and mood: Haunted Mansion fast spooky music
 
 ### **Sound Effects**
 

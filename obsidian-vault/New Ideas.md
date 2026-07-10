@@ -33,3 +33,19 @@
 	- Secondary Ability: None
 		- Cool down: None
 - Other: None
+
+[[Object]] ClockV2
+- Activated Ability: 
+	- Primary Ability: reduce your next starting sanity but speed up [[Daylight Timer]]
+		- Cool down: None
+	- Secondary Ability: None
+		- Cool down: None
+- Other: None
+
+[[Object]] PianoV2
+- Activated Ability: 
+	- Primary Ability: Activate an AOE charge up attack that sends out a shockwave in a radius dealing [[Sanity]] Damage on impact
+		- Cool down: 5 seconds
+	- Secondary Ability: Give yourself and the current Body sanity
+		- Cool down: None
+- Other: None

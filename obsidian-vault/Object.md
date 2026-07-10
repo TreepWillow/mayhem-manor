@@ -112,4 +112,18 @@ Lamp
 		- Cool down:
 - Other: None
 
+Piano
+- Activated Ability: 
+	- Primary Ability: Activate an AOE charge up attack that sends out a shockwave in a radius dealing [[Sanity]] Damage on impact
+		- Cool down: 5 seconds
+	- Secondary Ability: None
+		- Cool down: None
+- Other: None
 
+Window
+- Activated Ability: 
+	- Primary Ability: Activate an AOE attack that sends out shards of glass in a cone dealing [[Sanity]] Damage on impact
+		- Cool down: 1 use
+	- Secondary Ability: None
+		- Cool down: None
+- Other: None
