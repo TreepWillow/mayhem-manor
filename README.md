@@ -30,7 +30,7 @@ Game Design Document:
 
 ### **Game Concept / Elevator Pitch**
 
-- An 2-8 player multiplayer party game about ghosts fighting for control over a body to escape a haunted manor. Players trigger traps on each other to have a turn of avoiding traps and winning.
+- An 2-8 player King Of The Hill style party game about ghosts fighting for control over a body to escape a haunted manor. Players trigger traps on each other to have a turn of avoiding traps and winning.
 
 ### **Genre**
 
