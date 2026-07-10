@@ -297,6 +297,7 @@ Possible alternate systems:
 - Hidden fragments revealed nearby
 - Random exploration
 - Limited information modes
+- Longest time with body
 
 ---
 
@@ -342,32 +343,6 @@ Each object has:
 - Unique Sanity damage
 - Unique cooldown
 - Unique warning effects
-
----
-
-## Object Examples
-
-### Chandelier
-
-- Large area attack
-- High damage
-- Long cooldown
-
-### Piano
-
-- Sound-based attack
-- Reveals location
-- Medium cooldown
-
-### Fireplace
-
-- Area denial
-- Forces movement
-
-### Bookshelf
-
-- Falling object attack
-- High burst damage
 
 ---
 
@@ -441,36 +416,6 @@ Body Roles provide:
 - Passive bonuses
 - Active abilities
 
-Examples:
-
-## Athlete
-
-Passive:
-- Faster movement
-
-Ability:
-- Improved dodge
-
----
-
-## Survivor
-
-Passive:
-- Reduced Sanity drain
-
-Ability:
-- Temporary damage resistance
-
----
-
-## Scout
-
-Passive:
-- Improved vision
-
-Ability:
-- Detect nearby threats
-
 ---
 
 # Ghost Roles
@@ -479,21 +424,6 @@ Ghost Roles provide:
 
 - Unique ghost abilities
 - Different playstyles
-
-Examples:
-
-## Trickster
-
-- Creates distractions
-- Confuses the body
-
-## Poltergeist
-
-- Strong object attacks
-
-## Phantom
-
-- Stealth-focused abilities
 
 ---
 
@@ -609,6 +539,9 @@ Abilities:
 
 Movement:
 - Left Stick
+
+Cursor:
+- Right Stick
 
 Abilities:
 - A: Dodge / Possess
