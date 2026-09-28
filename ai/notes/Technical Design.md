@@ -1,0 +1,78 @@
+---
+tags: [mayhem-manor, production, ai-generated]
+source: README.md (§19), godot-project/, Open Design Questions answers (2026-09-28)
+status: derived
+---
+
+# Technical Design
+
+## Engine
+
+**Godot.** The main project lives at `godot-project/mayhem-manor-godot/`.
+
+Current state: `scenes/main.tscn` (a placeholder Play/Quit menu) and `scenes/map.tscn`
+(empty) exist as stubs. There are no GDScript files in it yet.
+
+> [!note] A separate loop prototype exists
+> `ai/godot-prototype/` is a standalone Godot 4 project implementing the cut in
+> [[Prototype Scope Proposal]] — the [[Sanity System|Sanity]] cycle,
+> [[Body Possession System|succession]], the damage-race HUD,
+> [[Combat and Dodge|dodge]], and four objects. It is local shared-screen and
+> deliberately has no roles, fragments, escape or networking.
+>
+> It does **not** share code with the main project, so nothing there is committed to
+> by it. Treat it as a question being answered, not as the start of the codebase.
+
+## Platforms
+
+PC and Console.
+
+## Networking — TBD
+
+Candidates listed:
+- Godot high-level multiplayer
+- Steam Networking
+
+Reference material collected in `README.md`:
+- [Steam multiplayer in Godot](https://www.youtube.com/watch?v=rQ9mDxvuoeA)
+- [High Level Multiplayer](https://www.youtube.com/watch?v=YnfsyZJRsL8)
+- [Godot tutorial playlist](https://www.youtube.com/watch?v=q7wlSvt0JIc&list=PL4cUxeGkcC9iHCXBpxbdsOByZ55Ez4bgF)
+
+### What the design demands of the network layer
+
+This is not an incidental decision — the core mechanics are networking problems:
+
+- **Per-client visibility.** [[Vision and Information|Ghosts and the body see
+  different worlds]], and [[Memory Fragment System|fragments are per-player]]. The
+  server cannot broadcast one shared view; it must filter state per client, and must
+  not send ghost positions to the body's client at all (or they can be datamined).
+- **Authoritative Sanity.** [[Body Possession System|Succession]] depends on
+  per-ghost damage totals. That tally decides the match and must be server-owned —
+  and it is now also **broadcast back**, since the standings appear on every ghost's
+  [[Controls and HUD|HUD]]. Every player's Sanity value, regen rate and catch-up
+  counter is server state.
+- **Persistent per-player progress.** [[Memory Fragment System|Fragments]] are
+  permanent for the match and survive every possession change, so fragment state
+  belongs to the *player*, not to the body entity that happens to be carrying them.
+- **Per-match, per-player fragment layouts.** Placement is randomized each match at
+  one fragment per room, *per player* — so the server generates and owns N distinct
+  layouts, and each client may only be told its own, plus the current body's. Leaking
+  the full set to every client hands ghosts information the design does not give them.
+- **Lobby-configured rules.** Fragment counts and difficulty scaling are
+  [[Lobby and Match Settings|player-set]], so match rules have to be replicated to
+  every client at match start rather than compiled in.
+- **State handoff.** [[Body Ejection|Ejection]] hands control of one entity between
+  clients mid-match — ownership transfer, not spawning.
+- **2–8 players** with many simultaneously active physics objects.
+
+## Physics — TBD
+
+Nearly every object lunges, rolls, or throws projectiles, and the Clock slows
+*everything* in a radius including projectiles. Time scaling within a region is worth
+prototyping early since it constrains how projectiles can be implemented.
+
+## Audio middleware — TBD
+
+## Analytics — TBD
+
+Related: [[Development Roadmap]]

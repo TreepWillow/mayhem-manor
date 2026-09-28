@@ -1,0 +1,231 @@
+extends Node
+
+## Headless self-test for the rules that the design notes actually specify.
+##
+##   godot --headless --path . scenes/selftest.tscn
+##
+## This is not a unit-test framework, it is a smoke test: it stands up a real
+## World and drives it, so it catches "the loop is wired wrong" rather than
+## "this function returns the wrong float".
+
+var failures := 0
+var checks := 0
+
+func check(cond: bool, what: String) -> void:
+	checks += 1
+	if cond:
+		print("  ok    %s" % what)
+	else:
+		failures += 1
+		print("  FAIL  %s" % what)
+
+func _ready() -> void:
+	await get_tree().process_frame
+	var w := World.new()
+	# Four "players" on dummy gamepad ids, so succession has real contention.
+	w.forced_devices = [0, 1, 2, 3] as Array[int]
+	add_child(w)
+	await get_tree().process_frame
+
+	print("\n--- setup ---")
+	check(w.players.size() == 4, "4 players spawned")
+	check(w.objects.size() == 8, "8 possessables built (3 box, 2 shelf, 1 clock, 2 door)")
+	check(w.current_body_player != null, "someone starts with the body")
+	check(w.host_body.controller == w.current_body_player, "host body points at that player")
+	for p in w.players:
+		if p.state == Player.State.BODY:
+			# The body has already been draining for a frame or two.
+			check(p.sanity <= Tuning.SANITY_START and p.sanity > Tuning.SANITY_START - 1.0,
+				"%s starts at %d sanity and is already draining" % [p.label(), int(Tuning.SANITY_START)])
+		else:
+			check(is_equal_approx(p.sanity, Tuning.SANITY_START),
+				"%s starts at %d sanity" % [p.label(), int(Tuning.SANITY_START)])
+
+	# ---------------------------------------------------------------------
+	print("\n--- one bar: damage moves the body's sanity and the attacker's tally ---")
+	var bodyp: Player = w.current_body_player
+	var ghosts: Array[Player] = []
+	for p in w.players:
+		if p != bodyp:
+			ghosts.append(p)
+	var a: Player = ghosts[0]
+	var b: Player = ghosts[1]
+
+	var before := bodyp.sanity
+	w.host_body.take_damage(10.0, a)
+	check(is_equal_approx(bodyp.sanity, before - 10.0), "body sanity fell by 10")
+	check(is_equal_approx(a.damage_dealt, 10.0), "attacker credited 10 damage")
+	check(is_equal_approx(b.damage_dealt, 0.0), "bystander credited nothing")
+
+	# ---------------------------------------------------------------------
+	print("\n--- succession: most damage wins the body ---")
+	w.host_body.take_damage(25.0, b)          # b now leads 25 to 10
+	var expected_successor := b
+	var old_body := bodyp
+	# Set up a SMALL final blow from a, so the finisher is not the leader.
+	# This is the case that distinguishes "most damage" from "last hit".
+	bodyp.sanity = 5.0
+	w.host_body.take_damage(5.0, a)           # a ends on 15, b still leads on 25
+	await get_tree().process_frame
+
+	check(w.current_body_player == expected_successor,
+		"%s took the body on damage total, not the final blow" % expected_successor.label())
+	check(old_body.state == Player.State.GHOST, "outgoing player is a ghost again")
+	check(is_equal_approx(old_body.sanity, Tuning.SANITY_MAX),
+		"ejection refunded the outgoing player to %d" % int(Tuning.SANITY_MAX))
+	var tallies_clear := true
+	for p in w.players:
+		if p.damage_dealt != 0.0:
+			tallies_clear = false
+	check(tallies_clear, "damage tallies reset for the new possession")
+	check(w.exchanges == 1, "exchange counter advanced")
+	check(expected_successor.exchanges_sat_out == 0, "new body's catch-up counter reset")
+	check(old_body.exchanges_sat_out == 1, "everyone else's catch-up counter advanced")
+
+	# ---------------------------------------------------------------------
+	print("\n--- you carry your ghost sanity into the body ---")
+	# A ghost who spent Sanity winning the race must enter the body on a short
+	# fuse -- NOT topped back up to 100.
+	var spender: Player = null
+	for p in w.players:
+		if p.state != Player.State.BODY:
+			spender = p
+			break
+	spender.sanity = 37.0
+	spender.damage_dealt = 999.0                     # guarantee they win the race
+	var outgoing: Player = w.current_body_player
+	w.host_body.take_damage(outgoing.sanity, spender)
+	check(w.current_body_player == spender, "the big spender won the body")
+	check(is_equal_approx(spender.sanity, 37.0),
+		"entered the body on 37 sanity, not topped up to 100 (one bar, not two)")
+	check(is_equal_approx(outgoing.sanity, Tuning.SANITY_MAX),
+		"meanwhile the ejected player refunded to 100 -- the richest ghost on the map")
+
+	# ---------------------------------------------------------------------
+	print("\n--- ghost regen ---")
+	var g: Player = null
+	for p in w.players:
+		if p.state != Player.State.BODY:
+			g = p
+			break
+	g.sanity = 50.0
+	g._tick_ghost(1.0)
+	check(g.sanity > 50.0, "ghost regenerates while not the body")
+	check(is_equal_approx(g.sanity, 50.0 + Tuning.GHOST_REGEN),
+		"regen is %.0f/sec flat (catch-up off)" % Tuning.GHOST_REGEN)
+	g.sanity = Tuning.SANITY_MAX
+	g._tick_ghost(1.0)
+	check(is_equal_approx(g.sanity, Tuning.SANITY_MAX), "regen is capped at max")
+
+	# ---------------------------------------------------------------------
+	print("\n--- catch-up regen formula ---")
+	g.exchanges_sat_out = 3
+	var flat := g.regen_rate()
+	check(is_equal_approx(flat, Tuning.GHOST_REGEN),
+		"catch-up disabled by default, per Prototype Scope Proposal")
+
+	# ---------------------------------------------------------------------
+	print("\n--- possession: first come, first served, one object each ---")
+	var box: Possessable = null
+	for o in w.objects:
+		if o is ObjBox:
+			box = o
+			break
+	var g1: Player = null
+	var g2: Player = null
+	for p in w.players:
+		if p.state != Player.State.BODY:
+			if g1 == null: g1 = p
+			elif g2 == null: g2 = p
+	g1.global_position = box.global_position
+	g1._try_possess()
+	check(g1.state == Player.State.POSSESSING, "ghost in contact range possessed the box")
+	check(box.occupant == g1, "box records its occupant")
+	check(not box.can_possess(), "box is no longer available")
+
+	g2.global_position = box.global_position
+	g2._try_possess()
+	check(g2.state == Player.State.GHOST, "second ghost could NOT take the occupied box")
+
+	g1.release_object()
+	check(box.occupant == null and g1.state == Player.State.GHOST, "release frees the object")
+
+	# out of range
+	g1.global_position = box.global_position + Vector2(Tuning.POSSESS_RANGE + box.radius + 20.0, 0)
+	g1._try_possess()
+	check(g1.state == Player.State.GHOST, "possession refused beyond contact range")
+
+	# ---------------------------------------------------------------------
+	print("\n--- dodge i-frames block damage and credit nothing ---")
+	var bp2: Player = w.current_body_player
+	bp2.sanity = 80.0
+	var attacker: Player = null
+	for p in w.players:
+		if p != bp2:
+			attacker = p
+			break
+	attacker.damage_dealt = 0.0
+	w.host_body._start_dodge(Vector2.ZERO)
+	check(w.host_body.invulnerable(), "dodge grants i-frames")
+	w.host_body.take_damage(20.0, attacker)
+	check(is_equal_approx(bp2.sanity, 80.0), "blocked hit dealt no sanity damage")
+	check(is_equal_approx(attacker.damage_dealt, 0.0), "blocked hit credited no damage")
+	w.host_body._end_dodge()
+	check(is_equal_approx(w.host_body.dodge_cooldown(), Tuning.DODGE_CD_BLOCKED),
+		"successful block -> short cooldown (%.1fs)" % Tuning.DODGE_CD_BLOCKED)
+
+	w.host_body._dodge_cd = 0.0
+	w.host_body._start_dodge(Vector2.ZERO)
+	w.host_body._end_dodge()
+	check(is_equal_approx(w.host_body.dodge_cooldown(), Tuning.DODGE_CD_MISSED),
+		"missed dodge -> long cooldown (%.1fs)" % Tuning.DODGE_CD_MISSED)
+
+	# ---------------------------------------------------------------------
+	print("\n--- clock aura slows everything inside it ---")
+	var clock: ObjClock = null
+	for o in w.objects:
+		if o is ObjClock:
+			clock = o
+			break
+	check(is_equal_approx(w.time_scale_at(clock.global_position), 1.0), "no aura by default")
+	clock.primary(Vector2.RIGHT)
+	check(clock.aura_active(), "primary raised the aura")
+	check(is_equal_approx(w.time_scale_at(clock.global_position), Tuning.CLOCK_SLOW_FACTOR),
+		"inside the aura, time scale is %.2f" % Tuning.CLOCK_SLOW_FACTOR)
+	var outside := clock.global_position + Vector2(Tuning.CLOCK_AURA_RADIUS + 50.0, 0)
+	check(is_equal_approx(w.time_scale_at(outside), 1.0), "outside the aura, time scale is 1.0")
+
+	# ---------------------------------------------------------------------
+	print("\n--- door terrain rules ---")
+	var door: ObjDoor = null
+	for o in w.objects:
+		if o is ObjDoor:
+			door = o
+			break
+	check(not door.open, "door starts closed")
+	door.on_bumped()
+	check(door.open, "closed-but-unlocked door opens when the body shoves it")
+	door.open = false
+	door.secondary(Vector2.ZERO)
+	check(door.locked, "secondary locks the door")
+	for i in Tuning.DOOR_BREAK_HITS:
+		door.on_bumped()
+	check(door.open, "locked door breaks open after %d shoves" % Tuning.DOOR_BREAK_HITS)
+
+	# ---------------------------------------------------------------------
+	print("\n--- bookshelf magazine is finite ---")
+	var shelf: ObjBookshelf = null
+	for o in w.objects:
+		if o is ObjBookshelf:
+			shelf = o
+			break
+	check(shelf.books == Tuning.SHELF_MAGAZINE, "shelf starts with a full magazine")
+	shelf.books = 0
+	shelf._cd = 0.0
+	shelf.primary(Vector2.RIGHT)
+	check(shelf._windup <= 0.0, "empty shelf cannot throw")
+
+	print("\n=====================================")
+	print("  %d checks, %d failures" % [checks, failures])
+	print("=====================================\n")
+	get_tree().quit(1 if failures > 0 else 0)
