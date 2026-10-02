@@ -30,10 +30,12 @@ func _draw_hud() -> void:
 	var c := _panel
 	var vw := c.size.x
 
-	# Backings, so HUD text stays readable where it overlaps the room.
-	c.draw_rect(Rect2(0, 0, vw, 92), Color(0.06, 0.05, 0.08, 0.55))
+	# Backings, so HUD text stays readable where it overlaps the room. Kept
+	# faint and no taller than their contents: the manor fills the frame edge to
+	# edge, so whatever these cover is floor someone is playing on.
+	c.draw_rect(Rect2(0, 0, vw, 80), Color(0.06, 0.05, 0.08, 0.34))
 	var strip_h := 44.0 + world.players.size() * 22.0
-	c.draw_rect(Rect2(0, c.size.y - strip_h, vw, strip_h), Color(0.06, 0.05, 0.08, 0.6))
+	c.draw_rect(Rect2(0, c.size.y - strip_h, vw, strip_h), Color(0.06, 0.05, 0.08, 0.38))
 
 	# --- Body sanity: the single most important number on screen -------------
 	var bp := world.current_body_player
@@ -114,7 +116,7 @@ func _draw_hud() -> void:
 		"P1  WASD + mouse | Space possess/dodge | LMB/RMB abilities | Shift run",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.4))
 	c.draw_string(font, Vector2(18, c.size.y - 10.0),
-		"P2  Arrows | M possess/dodge | . and , abilities | / run          [Esc quits]",
+		"P2  Arrows | M possess/dodge | . and , abilities | / run        [Esc pauses]",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.4))
 
 	# --- Event log -----------------------------------------------------------

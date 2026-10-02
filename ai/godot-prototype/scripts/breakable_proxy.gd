@@ -1,4 +1,4 @@
-extends StaticBody2D
+extends StaticBody3D
 
 ## Forwards a body collision to the Possessable that owns this blocker.
 ## Kept as its own tiny script so HostBody only needs `has_method("body_bumped")`.

@@ -4,30 +4,47 @@ extends Possessable
 ## Box -- lunges toward the cursor. Tests melee burst and telegraph reading.
 ##
 ## The wind-up is the whole point: the design's stated goal is "prediction
-## rather than unavoidable damage", so the box shakes visibly before it commits.
+## rather than unavoidable damage", so the box visibly rears back before it
+## commits. In 3D it also tips onto its back edge during the wind-up, which
+## reads from directly above where a colour change alone is weak.
 
 enum S { IDLE, WINDUP, LUNGE, RETURN }
+
+const BOX_COLOR := Color(0.58, 0.44, 0.30)
 
 var _state: S = S.IDLE
 var _cd := 0.0
 var _t := 0.0
-var _dir := Vector2.RIGHT
-var _home := Vector2.ZERO
+var _dir := Vector3.RIGHT
+var _home := Vector3.ZERO
 var _hit_this_swing := false
 
-func setup(p_world: World, pos: Vector2) -> void:
+var _mesh: MeshInstance3D
+var _pivot: Node3D
+
+func setup(p_world: World, pos: Vector3) -> void:
 	super.setup(p_world, pos)
 	display_name = "Box"
-	radius = 26.0
-	_home = pos
+	radius = 26.0 * Tuning.S
+	_home = World.flat(pos)
+
+func label_height() -> float:
+	return 1.3
+
+func _build_visual() -> void:
+	_pivot = Node3D.new()
+	add_child(_pivot)
+	_mesh = Vis.box(Vector3(radius * 2.0, radius * 1.7, radius * 2.0), BOX_COLOR)
+	_mesh.position.y = radius * 0.85
+	_pivot.add_child(_mesh)
 
 func can_release() -> bool:
 	return _state == S.IDLE
 
-func primary(aim: Vector2) -> void:
+func primary(aim: Vector3) -> void:
 	if _state != S.IDLE or _cd > 0.0:
 		return
-	_dir = aim.normalized()
+	_dir = World.flat(aim).normalized()
 	_state = S.WINDUP
 	_t = Tuning.BOX_WINDUP
 	_hit_this_swing = false
@@ -41,49 +58,71 @@ func _process(delta: float) -> void:
 		S.WINDUP:
 			_t -= d
 			# Pull back slightly, opposite the lunge -- a readable tell.
-			position = _home - _dir * (6.0 * (1.0 - _t / Tuning.BOX_WINDUP))
-			if _t <= 0.0:
-				_state = S.LUNGE
-				_t = Tuning.BOX_LUNGE_TIME
+			var k: float = 1.0 - _t / Tuning.BOX_WINDUP
+			position = _home - _dir * (6.0 * Tuning.S * k)
+			_tip(-0.35 * k)
 		S.LUNGE:
 			_t -= d
 			var p: float = 1.0 - maxf(_t, 0.0) / Tuning.BOX_LUNGE_TIME
 			position = _home + _dir * (Tuning.BOX_LUNGE_DIST * p)
+			_tip(0.3)
 			_check_impact()
-			if _t <= 0.0:
-				_state = S.RETURN
-				_t = Tuning.BOX_RETURN_TIME
 		S.RETURN:
 			_t -= d
 			var p2: float = clampf(_t / Tuning.BOX_RETURN_TIME, 0.0, 1.0)
 			position = _home + _dir * (Tuning.BOX_LUNGE_DIST * p2)
-			if _t <= 0.0:
+			_tip(0.3 * p2)
+		S.IDLE:
+			_tip(0.0)
+
+	# State advance is kept out of the match above so a single frame cannot
+	# both finish a phase and run the next one's movement on a stale timer.
+	if _t <= 0.0:
+		match _state:
+			S.WINDUP:
+				_state = S.LUNGE
+				_t = Tuning.BOX_LUNGE_TIME
+			S.LUNGE:
+				_state = S.RETURN
+				_t = Tuning.BOX_RETURN_TIME
+			S.RETURN:
 				position = _home
 				_state = S.IDLE
 				_cd = Tuning.BOX_CD
-	queue_redraw()
+
+	_paint()
+	var extra := ""
+	if occupant != null:
+		extra = "cd %.1fs" % _cd if _cd > 0.0 else "ready"
+	update_common(extra)
+
+## Rotate about the axis across the lunge, so the box leans back then forward.
+##
+## The pivot is on the floor, so leaning would bury the low corner. Lifting the
+## pivot by exactly the depth the corner would have sunk keeps it on the boards.
+func _tip(amount: float) -> void:
+	if _pivot == null:
+		return
+	var axis := Vector3(-_dir.z, 0.0, _dir.x)
+	if axis.length_squared() < 0.0001 or is_zero_approx(amount):
+		_pivot.transform = Transform3D()
+		return
+	_pivot.transform.basis = Basis(axis.normalized(), amount)
+	_pivot.position.y = absf(sin(amount)) * radius
 
 func _check_impact() -> void:
 	if _hit_this_swing:
 		return
-	var b := body()
-	if b == null:
+	if body() == null:
 		return
-	if global_position.distance_to(b.global_position) <= Tuning.BOX_HIT_RADIUS:
+	if dist_to_body() <= Tuning.BOX_HIT_RADIUS:
 		_hit_this_swing = true
 		hit_body(Tuning.BOX_DAMAGE)
 
-func _draw() -> void:
-	var col := Color(0.58, 0.44, 0.30)
+func _paint() -> void:
+	var col := BOX_COLOR
 	if _state == S.WINDUP:
 		# Flash toward white as the swing charges: the "Attacking" warning.
 		var k: float = 1.0 - _t / Tuning.BOX_WINDUP
 		col = col.lerp(Color(1, 0.95, 0.8), 0.35 + 0.4 * k)
-	var r := radius
-	draw_rect(Rect2(-r, -r, r * 2.0, r * 2.0), col)
-	draw_rect(Rect2(-r, -r, r * 2.0, r * 2.0), Color(0.2, 0.15, 0.1), false, 2.0)
-	draw_occupied_halo()
-	draw_label()
-	if _cd > 0.0 and occupant != null:
-		draw_arc(Vector2.ZERO, r + 4.0, -PI / 2.0,
-			-PI / 2.0 + TAU * (1.0 - _cd / Tuning.BOX_CD), 20, Color(1, 1, 1, 0.3), 2.0)
+	Vis.set_color(_mesh, col)

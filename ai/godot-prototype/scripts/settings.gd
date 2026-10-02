@@ -1,0 +1,164 @@
+class_name Settings
+extends RefCounted
+
+## The knobs the Settings menu can move, and their persistence.
+##
+## This is a loop prototype, so "settings" means the numbers a playtest argues
+## about rather than graphics options. ai/notes/Prototype Scope Proposal.md says
+## the build exists to find out how the Sanity economy feels; being able to move
+## the drain rate between rounds instead of between edit-and-restart cycles is
+## most of how that question gets answered.
+##
+## One table, and each row carries its own getter and setter, so adding a knob
+## is one entry here and nothing else anywhere. They are named `getter`/`setter`
+## rather than `get`/`set` because `k.get` resolves to Dictionary.get(), the
+## built-in method, and would silently hand back the wrong thing.
+
+const PATH := "user://settings.cfg"
+
+## The self-test sets this before standing up a World, so saved playtest tweaks
+## can never change what the design rules assert.
+static var ignore_saved := false
+
+static var _loaded := false
+static var _defaults := {}
+
+## Call from a scene entry point. Idempotent.
+static func ensure_loaded() -> void:
+	if _loaded:
+		return
+	_loaded = true
+	_capture_defaults()
+	if not ignore_saved:
+		load_saved()
+
+## Snapshot the values compiled into tuning.gd, before anything overwrites them.
+## Defaults are read from that file rather than restated here, so "Reset" cannot
+## drift away from what the design notes say.
+static func _capture_defaults() -> void:
+	if not _defaults.is_empty():
+		return
+	for k in knobs():
+		_defaults[k.key] = k.getter.call()
+
+static func default_of(key: String) -> Variant:
+	return _defaults.get(key)
+
+static func is_default(k: Dictionary) -> bool:
+	var d = _defaults.get(k.key)
+	if d == null:
+		return true
+	if k.type == "bool":
+		return bool(d) == bool(k.getter.call())
+	return is_equal_approx(float(d), float(k.getter.call()))
+
+static func reset() -> void:
+	for k in knobs():
+		if _defaults.has(k.key):
+			k.setter.call(_defaults[k.key])
+
+static func load_saved() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(PATH) != OK:
+		return
+	for k in knobs():
+		if not cfg.has_section_key("settings", k.key):
+			continue
+		var v = cfg.get_value("settings", k.key)
+		if k.type == "bool":
+			k.setter.call(bool(v))
+		else:
+			k.setter.call(clampf(float(v), k.min, k.max))
+
+static func save() -> void:
+	var cfg := ConfigFile.new()
+	for k in knobs():
+		cfg.set_value("settings", k.key, k.getter.call())
+	cfg.save(PATH)
+
+## Formatted current value, for the row's readout.
+static func text_of(k: Dictionary) -> String:
+	if k.type == "bool":
+		return "on" if k.getter.call() else "off"
+	var decimals := 0
+	if k.step < 1.0:
+		decimals = 1
+	if k.step < 0.1:
+		decimals = 2
+	return ("%.*f%s" % [decimals, k.getter.call(), k.get("unit", "")])
+
+# ---------------------------------------------------------------------------
+# The knobs
+# ---------------------------------------------------------------------------
+
+## `note` is the sentence shown under the row. It says what moving the knob
+## does to the match, and carries the GDD / GUESS marking from tuning.gd, since
+## knowing whether a number was specified or invented is the whole point of
+## arguing with it.
+static func knobs() -> Array:
+	return [
+		{
+			"key": "body_drain", "label": "Body sanity drain", "type": "float",
+			"min": 0.5, "max": 6.0, "step": 0.1, "unit": "/sec",
+			"note": "GUESS. Sets how long one possession lasts, more than anything else here.",
+			"getter": func(): return Tuning.BODY_PASSIVE_DRAIN,
+			"setter": func(v): Tuning.BODY_PASSIVE_DRAIN = v,
+		},
+		{
+			"key": "ghost_regen", "label": "Ghost regen", "type": "float",
+			"min": 0.0, "max": 5.0, "step": 0.25, "unit": "/sec",
+			"note": "GDD says 1/sec. Raising it shortens the gap between a ghost's attempts.",
+			"getter": func(): return Tuning.GHOST_REGEN,
+			"setter": func(v): Tuning.GHOST_REGEN = v,
+		},
+		{
+			"key": "dodge_cd_missed", "label": "Missed-dodge cooldown", "type": "float",
+			"min": 0.5, "max": 6.0, "step": 0.5, "unit": "s",
+			"note": "GDD says 5. ai/notes/Balance Concerns.md argues for about 2 -- this is the knob that argument needs.",
+			"getter": func(): return Tuning.DODGE_CD_MISSED,
+			"setter": func(v): Tuning.DODGE_CD_MISSED = v,
+		},
+		{
+			"key": "clock_slow", "label": "Clock aura slow factor", "type": "float",
+			"min": 0.2, "max": 1.0, "step": 0.05, "unit": "x",
+			"note": "GUESS. How brutal the time aura feels. 1.0 turns the Clock off without removing it.",
+			"getter": func(): return Tuning.CLOCK_SLOW_FACTOR,
+			"setter": func(v): Tuning.CLOCK_SLOW_FACTOR = v,
+		},
+		{
+			"key": "win_seconds", "label": "Body time to win", "type": "float",
+			"min": 20.0, "max": 180.0, "step": 10.0, "unit": "s",
+			"note": "The stand-in for memory fragments and the escape. Shorter matches, more exchanges seen per session.",
+			"getter": func(): return Tuning.WIN_BODY_SECONDS,
+			"setter": func(v): Tuning.WIN_BODY_SECONDS = v,
+		},
+		{
+			"key": "catchup", "label": "Catch-up regen", "type": "bool",
+			"min": 0.0, "max": 1.0, "step": 1.0,
+			"note": "GDD, deferred. +1/sec per exchange sat out. Fixes a lockout you cannot observe below ~4 players.",
+			"getter": func(): return Tuning.CATCHUP_ENABLED,
+			"setter": func(v): Tuning.CATCHUP_ENABLED = v,
+		},
+		{
+			"key": "cam_tilt", "label": "Camera tilt", "type": "float",
+			"min": 0.0, "max": 35.0, "step": 1.0, "unit": " deg",
+			"note": "0 is straight down. A few degrees shows object sides; aim and movement stay correct at any tilt.",
+			"getter": func(): return Tuning.CAM_TILT_DEG,
+			"setter": func(v): Tuning.CAM_TILT_DEG = v,
+		},
+		{
+			"key": "cam_height", "label": "Camera height", "type": "float",
+			"min": 20.0, "max": 44.0, "step": 0.5, "unit": " m",
+			"note": "How much of the manor is in frame. Below about 26 the end rooms start leaving the screen; higher flattens the walls out of the way.",
+			"getter": func(): return Tuning.CAM_HEIGHT,
+			"setter": func(v): Tuning.CAM_HEIGHT = v,
+		},
+		{
+			"key": "fullscreen", "label": "Fullscreen", "type": "bool",
+			"min": 0.0, "max": 1.0, "step": 1.0,
+			"note": "Shared screen is how this build is meant to be played, so the bigger the better.",
+			"getter": func(): return DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN,
+			"setter": func(v): DisplayServer.window_set_mode(
+				DisplayServer.WINDOW_MODE_FULLSCREEN if v else DisplayServer.WINDOW_MODE_WINDOWED),
+		},
+	]

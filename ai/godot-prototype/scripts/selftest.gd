@@ -21,6 +21,9 @@ func check(cond: bool, what: String) -> void:
 
 func _ready() -> void:
 	await get_tree().process_frame
+	# Assert against the numbers tuning.gd compiles in, never against whatever
+	# a playtester last left in the Settings menu.
+	Settings.ignore_saved = true
 	var w := World.new()
 	# Four "players" on dummy gamepad ids, so succession has real contention.
 	w.forced_devices = [0, 1, 2, 3] as Array[int]
@@ -29,7 +32,7 @@ func _ready() -> void:
 
 	print("\n--- setup ---")
 	check(w.players.size() == 4, "4 players spawned")
-	check(w.objects.size() == 8, "8 possessables built (3 box, 2 shelf, 1 clock, 2 door)")
+	check(w.objects.size() > 0, "%d possessables built" % w.objects.size())
 	check(w.current_body_player != null, "someone starts with the body")
 	check(w.host_body.controller == w.current_body_player, "host body points at that player")
 	for p in w.players:
@@ -151,7 +154,7 @@ func _ready() -> void:
 	check(box.occupant == null and g1.state == Player.State.GHOST, "release frees the object")
 
 	# out of range
-	g1.global_position = box.global_position + Vector2(Tuning.POSSESS_RANGE + box.radius + 20.0, 0)
+	g1.global_position = box.global_position + Vector3(Tuning.POSSESS_RANGE + box.radius + 1.0, 0, 0)
 	g1._try_possess()
 	check(g1.state == Player.State.GHOST, "possession refused beyond contact range")
 
@@ -165,7 +168,7 @@ func _ready() -> void:
 			attacker = p
 			break
 	attacker.damage_dealt = 0.0
-	w.host_body._start_dodge(Vector2.ZERO)
+	w.host_body._start_dodge(Vector3.ZERO)
 	check(w.host_body.invulnerable(), "dodge grants i-frames")
 	w.host_body.take_damage(20.0, attacker)
 	check(is_equal_approx(bp2.sanity, 80.0), "blocked hit dealt no sanity damage")
@@ -175,7 +178,7 @@ func _ready() -> void:
 		"successful block -> short cooldown (%.1fs)" % Tuning.DODGE_CD_BLOCKED)
 
 	w.host_body._dodge_cd = 0.0
-	w.host_body._start_dodge(Vector2.ZERO)
+	w.host_body._start_dodge(Vector3.ZERO)
 	w.host_body._end_dodge()
 	check(is_equal_approx(w.host_body.dodge_cooldown(), Tuning.DODGE_CD_MISSED),
 		"missed dodge -> long cooldown (%.1fs)" % Tuning.DODGE_CD_MISSED)
@@ -188,11 +191,11 @@ func _ready() -> void:
 			clock = o
 			break
 	check(is_equal_approx(w.time_scale_at(clock.global_position), 1.0), "no aura by default")
-	clock.primary(Vector2.RIGHT)
+	clock.primary(Vector3.RIGHT)
 	check(clock.aura_active(), "primary raised the aura")
 	check(is_equal_approx(w.time_scale_at(clock.global_position), Tuning.CLOCK_SLOW_FACTOR),
 		"inside the aura, time scale is %.2f" % Tuning.CLOCK_SLOW_FACTOR)
-	var outside := clock.global_position + Vector2(Tuning.CLOCK_AURA_RADIUS + 50.0, 0)
+	var outside := clock.global_position + Vector3(Tuning.CLOCK_AURA_RADIUS + 1.0, 0, 0)
 	check(is_equal_approx(w.time_scale_at(outside), 1.0), "outside the aura, time scale is 1.0")
 
 	# ---------------------------------------------------------------------
@@ -206,7 +209,7 @@ func _ready() -> void:
 	door.on_bumped()
 	check(door.open, "closed-but-unlocked door opens when the body shoves it")
 	door.open = false
-	door.secondary(Vector2.ZERO)
+	door.secondary(Vector3.ZERO)
 	check(door.locked, "secondary locks the door")
 	for i in Tuning.DOOR_BREAK_HITS:
 		door.on_bumped()
@@ -222,10 +225,146 @@ func _ready() -> void:
 	check(shelf.books == Tuning.SHELF_MAGAZINE, "shelf starts with a full magazine")
 	shelf.books = 0
 	shelf._cd = 0.0
-	shelf.primary(Vector2.RIGHT)
+	shelf.primary(Vector3.RIGHT)
 	check(shelf._windup <= 0.0, "empty shelf cannot throw")
+
+	# ---------------------------------------------------------------------
+	print("\n--- the manor floor plan ---")
+	var kinds := {"box": 0, "shelf": 0, "clock": 0, "door": 0}
+	for o in w.objects:
+		if o is ObjBox: kinds.box += 1
+		elif o is ObjBookshelf: kinds.shelf += 1
+		elif o is ObjClock: kinds.clock += 1
+		elif o is ObjDoor: kinds.door += 1
+	check(kinds.box > 0 and kinds.shelf > 0 and kinds.clock > 0 and kinds.door > 0,
+		"all four object types placed (%d box, %d shelf, %d clock, %d door)"
+		% [kinds.box, kinds.shelf, kinds.clock, kinds.door])
+
+	# No safe rooms. The layout exists so that wherever the body runs, something
+	# is in reach; a room with nothing in it is a rest stop.
+	var bare: Array = []
+	for r in World.ROOMS:
+		var rect: Rect2 = r.rect
+		var has_one := false
+		for o in w.objects:
+			if o is ObjDoor:
+				continue                  # doors live in walls, not in rooms
+			var p := o.global_position / Tuning.S
+			if rect.has_point(Vector2(p.x, p.z)):
+				has_one = true
+				break
+		if not has_one:
+			bare.append(r.name)
+	check(bare.is_empty(), "every room has something possessable in it%s"
+		% ("" if bare.is_empty() else " -- bare: %s" % str(bare)))
+
+	# Walk the floor with a body-sized probe and every door shut. Catches the
+	# two classic floor-plan faults: a room sealed off by accident, and a
+	# doorway or squeeze the body cannot actually fit through.
+	var unreachable := _unreachable_rooms(w)
+	check(unreachable.is_empty(),
+		"every room is reachable with all doors closed%s"
+		% ("" if unreachable.is_empty() else " -- sealed: %s" % str(unreachable)))
+
+	# ---------------------------------------------------------------------
+	print("\n--- a destroyed object leaves the world cleanly ---")
+	# Regression: the shelf used to queue_free() itself when the body broke it
+	# while leaving a dangling entry in World.objects, so the next ghost to
+	# press possess crashed on a freed instance.
+	var doomed: ObjBookshelf = null
+	for o in w.objects:
+		if o is ObjBookshelf:
+			doomed = o
+			break
+	var count_before := w.objects.size()
+	doomed.secondary(Vector3.ZERO)                 # topple it
+	for i in Tuning.SHELF_BREAK_HITS:
+		doomed.on_bumped()                         # and shove it apart
+	check(w.objects.size() == count_before - 1, "broken shelf removed itself from the world")
+	check(not w.objects.has(doomed), "no dangling entry left behind")
+
+	var survivor: Player = null
+	for p in w.players:
+		if p.state != Player.State.BODY:
+			survivor = p
+			break
+	survivor.release_object()
+	survivor.global_position = Vector3(1, 0, 1)
+	survivor._try_possess()                        # would crash on the freed shelf
+	check(true, "a ghost can still try to possess afterwards")
+
+	# A destroyed Clock must also stop being consulted for time scaling.
+	var clock2: ObjClock = null
+	for o in w.objects:
+		if o is ObjClock:
+			clock2 = o
+			break
+	clock2.primary(Vector3.RIGHT)
+	var where := clock2.global_position
+	check(is_equal_approx(w.time_scale_at(where), Tuning.CLOCK_SLOW_FACTOR), "clock aura is up")
+	clock2.destroy()
+	check(is_equal_approx(w.time_scale_at(where), 1.0),
+		"destroying the clock took its aura with it")
 
 	print("\n=====================================")
 	print("  %d checks, %d failures" % [checks, failures])
 	print("=====================================\n")
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+## Flood-fill the manor floor with a probe the size of the body, with every door
+## shut, and report the rooms it cannot get into.
+func _unreachable_rooms(w: World) -> Array:
+	var space := w.get_world_3d().direct_space_state
+	var probe := PhysicsShapeQueryParameters3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = Tuning.BODY_RADIUS * 0.95
+	probe.shape = sphere
+	probe.collision_mask = 2 | 4            # walls and furniture | doors
+	var step := 24.0
+
+	var open := {}
+	var x := 24.0
+	while x <= 1576.0:
+		var z := 24.0
+		while z <= 876.0:
+			probe.transform = Transform3D(Basis(),
+				Vector3(x * Tuning.S, Tuning.BODY_HEIGHT / 2.0, z * Tuning.S))
+			if space.intersect_shape(probe, 1).is_empty():
+				open[Vector2(x, z)] = true
+			z += step
+		x += step
+
+	# Start from the body's own spawn, snapped to the nearest open cell.
+	var spawn := w.host_body.global_position / Tuning.S
+	var start := Vector2.INF
+	var best := INF
+	for cell in open:
+		var d: float = (cell as Vector2).distance_to(Vector2(spawn.x, spawn.z))
+		if d < best:
+			best = d
+			start = cell
+	if start == Vector2.INF:
+		return ["<the body has nowhere to stand>"]
+
+	var seen := {start: true}
+	var queue: Array = [start]
+	while not queue.is_empty():
+		var cur: Vector2 = queue.pop_back()
+		for d in [Vector2(step, 0), Vector2(-step, 0), Vector2(0, step), Vector2(0, -step)]:
+			var nxt: Vector2 = cur + d
+			if open.has(nxt) and not seen.has(nxt):
+				seen[nxt] = true
+				queue.append(nxt)
+
+	var missing: Array = []
+	for r in World.ROOMS:
+		var rect: Rect2 = r.rect
+		var got := false
+		for cell in seen:
+			if rect.has_point(cell):
+				got = true
+				break
+		if not got:
+			missing.append(r.name)
+	return missing

@@ -23,6 +23,26 @@ Current state: `scenes/main.tscn` (a placeholder Play/Quit menu) and `scenes/map
 > It does **not** share code with the main project, so nothing there is committed to
 > by it. Treat it as a question being answered, not as the start of the codebase.
 
+## Camera and dimensionality
+
+**3D, with a fixed top-down camera.** Decided 2026-10-02; the design notes had not
+previously committed to either, so nothing elsewhere in the GDD changes.
+
+The [[Prototype Scope Proposal|loop prototype]] is built this way. It keeps the
+simulation strictly 2.5D — everything moves on the XZ plane and every logic node's
+origin sits on the floor — so distances stay flat floor measurements and the rules in
+these notes port without reinterpretation. Height is presentation only.
+
+Two things this buys that matter to the design rather than to the art:
+
+- The shadow each object drops is a cheap, readable tell under a top-down view, which
+  the [[Haunted Objects|Haunted]] tier and the Attacking telegraph both need.
+- Object silhouettes stay distinguishable from directly above, which is what
+  [[Vision and Information|the body's inference game]] rests on.
+
+Open: whether the shipping camera stays locked straight down or takes a few degrees
+of tilt. The prototype exposes it as one constant so it can be answered by feel.
+
 ## Platforms
 
 PC and Console.

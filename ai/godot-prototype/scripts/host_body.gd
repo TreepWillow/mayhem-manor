@@ -1,8 +1,12 @@
 class_name HostBody
-extends CharacterBody2D
+extends CharacterBody3D
 
 ## The single human body every ghost is fighting over. There is exactly one of
 ## these; `controller` swaps between players on ejection.
+##
+## Floating motion mode and no gravity: this is a top-down game that happens to
+## be in 3D, so the body slides around one flat floor and never leaves it. The
+## node origin stays at y = 0 and the collider is offset upward instead.
 
 var world: World
 var controller: Player = null
@@ -12,20 +16,32 @@ var _dodge_cd := 0.0
 var _dodge_blocked := false
 var _dodge_active := false
 var _roll_time := 0.0
-var _roll_dir := Vector2.ZERO
+var _roll_dir := Vector3.ZERO
 var _hit_flash := 0.0
 var _bump_cd := 0.0
 
+var _mesh: MeshInstance3D
+var _nose: MeshInstance3D
+var _shield: MeshInstance3D
+var _tag: Label3D
+var _pivot: Node3D
+var _facing := 0.0
+
 func setup(p_world: World) -> void:
 	world = p_world
-	z_index = 6
 	collision_layer = 1
 	collision_mask = 2 | 4          # walls | breakable obstacles
-	var shape := CollisionShape2D.new()
-	var circle := CircleShape2D.new()
-	circle.radius = 16.0
-	shape.shape = circle
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	var shape := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = Tuning.BODY_RADIUS
+	cyl.height = Tuning.BODY_HEIGHT
+	shape.shape = cyl
+	shape.position.y = Tuning.BODY_HEIGHT / 2.0
 	add_child(shape)
+
+func _ready() -> void:
+	_build_visual()
 
 func dodge_ready() -> bool:
 	return _dodge_cd <= 0.0 and not _dodge_active
@@ -69,18 +85,20 @@ func _physics_process(delta: float) -> void:
 	# move_and_slide works in real delta, so fold the time scale into velocity.
 	var ts := world.time_scale_at(global_position)
 	velocity *= ts
+	velocity.y = 0.0
 	move_and_slide()
+	position.y = 0.0
 
 	_handle_bumps()
-	queue_redraw()
+	_update_visual(delta)
 
-func _start_dodge(dir: Vector2) -> void:
+func _start_dodge(dir: Vector3) -> void:
 	_dodge_active = true
 	_dodge_blocked = false
 	_iframes = Tuning.DODGE_IFRAMES
 	# A directional input turns the dodge into a roll.
 	if dir.length_squared() > 0.01:
-		_roll_dir = dir.normalized()
+		_roll_dir = World.flat(dir).normalized()
 		_roll_time = Tuning.ROLL_TIME
 
 func _end_dodge() -> void:
@@ -119,19 +137,47 @@ func _handle_bumps() -> void:
 			_bump_cd = Tuning.DOOR_BUMP_COOLDOWN
 			return
 
-func _draw() -> void:
+# ---------------------------------------------------------------------------
+# Presentation
+# ---------------------------------------------------------------------------
+
+func _build_visual() -> void:
+	_pivot = Node3D.new()
+	add_child(_pivot)
+
+	_mesh = Vis.cylinder(Tuning.BODY_RADIUS, Tuning.BODY_HEIGHT, Color(0.93, 0.90, 0.84))
+	_mesh.position.y = Tuning.BODY_HEIGHT / 2.0
+	_pivot.add_child(_mesh)
+
+	# Which way the body is facing. The 2D build did not show this; in 3D it is
+	# free and it makes a roll readable.
+	_nose = Vis.box(Vector3(0.16, 0.16, 0.26), Color(0.2, 0.18, 0.22))
+	_nose.position = Vector3(0.0, Tuning.BODY_HEIGHT * 0.78, Tuning.BODY_RADIUS * 0.9)
+	_pivot.add_child(_nose)
+
+	_shield = Vis.sphere(Tuning.BODY_RADIUS * 1.55, Color(1, 1, 1, 0.3), true)
+	_shield.position.y = Tuning.BODY_HEIGHT / 2.0
+	_shield.visible = false
+	add_child(_shield)
+
+	_tag = Vis.label("BODY", Color(1, 1, 1, 0.9), 0.85)
+	_tag.position.y = Tuning.BODY_HEIGHT + 0.5
+	add_child(_tag)
+
+func _update_visual(delta: float) -> void:
 	var base := Color(0.93, 0.90, 0.84)
 	if controller != null:
 		base = controller.color.lerp(Color.WHITE, 0.45)
 	if _hit_flash > 0.0:
 		base = base.lerp(Color(1, 0.25, 0.25), _hit_flash / 0.25)
+	Vis.set_color(_mesh, base)
 
-	if invulnerable():
-		draw_circle(Vector2.ZERO, 24.0, Color(1, 1, 1, 0.35))
-	draw_circle(Vector2.ZERO, 16.0, base)
-	draw_arc(Vector2.ZERO, 16.0, 0, TAU, 24, Color(0.1, 0.1, 0.12), 2.0)
+	_shield.visible = invulnerable()
+	_tag.text = "BODY " + controller.label() if controller != null else "BODY"
 
-	var font := ThemeDB.fallback_font
-	if controller != null:
-		draw_string(font, Vector2(-26, -24), "BODY " + controller.label(),
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.9))
+	# Face the direction of travel; snap to the roll while rolling.
+	var dir := _roll_dir if _roll_time > 0.0 else World.flat(velocity)
+	if dir.length_squared() > 0.0001:
+		var want := atan2(dir.x, dir.z)
+		_facing = lerp_angle(_facing, want, clampf(delta * 14.0, 0.0, 1.0))
+	_pivot.rotation.y = _facing
