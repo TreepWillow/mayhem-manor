@@ -6,6 +6,13 @@ status: derived
 
 # Body Role Catalog
 
+> [!success] Selectable, as balance knobs
+> All five are pickable in the lobby and locked for the match, applied as numeric
+> modifiers (speed, drain, dodge cooldown, i-frames) because this catalog gives no
+> numbers. The abilities described below are **not** implemented. The Paranormal
+> Investigator is flagged `(!)` in the lobby for its undefined miss penalty.
+> See [[Implementation Status]].
+
 Body Roles are the kit the player gets while holding the body. Each one is a single
 activated ability layered on top of the universal [[Combat and Dodge|Dodge]].
 

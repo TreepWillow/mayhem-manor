@@ -1,0 +1,232 @@
+extends Control
+
+## The lobby. Everything configured before the match starts, per
+## ai/notes/Lobby and Match Settings.md: each player locks a Body Role and a
+## Ghost Role for the whole match, the host picks the mode and who starts with
+## the body, and difficulty is a dial rather than a constant.
+
+const MENU_SCENE := "res://scenes/menu.tscn"
+const GAME_SCENE := "res://scenes/main.tscn"
+
+var _list: VBoxContainer
+var _status: Label
+var _start: Button
+var _ready_btn: Button
+var _host_box: VBoxContainer
+var _mode_pick: OptionButton
+var _first_pick: OptionButton
+var _frag_row: HBoxContainer
+var _frag_pick: OptionButton
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(Ui.background())
+	Net.lobby_changed.connect(_refresh)
+	Net.left.connect(_on_left)
+	Net.match_started.connect(func(): get_tree().change_scene_to_file(GAME_SCENE))
+	_build()
+	_refresh()
+
+func _build() -> void:
+	var centre := CenterContainer.new()
+	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(centre)
+
+	var panel := Ui.panel()
+	centre.add_child(panel)
+	var col := VBoxContainer.new()
+	col.custom_minimum_size = Vector2(700, 0)
+	col.add_theme_constant_override("separation", 10)
+	panel.add_child(col)
+
+	col.add_child(Ui.label("LOBBY", 26))
+	_status = Ui.note("")
+	col.add_child(_status)
+	col.add_child(Ui.rule())
+
+	# --- who is here -------------------------------------------------------
+	col.add_child(Ui.label("Players", 15, Ui.ACCENT))
+	_list = VBoxContainer.new()
+	_list.add_theme_constant_override("separation", 7)
+	col.add_child(_list)
+	col.add_child(Ui.rule())
+
+	# --- host-only match rules --------------------------------------------
+	_host_box = VBoxContainer.new()
+	_host_box.add_theme_constant_override("separation", 8)
+	col.add_child(_host_box)
+
+	_host_box.add_child(Ui.label("Match", 15, Ui.ACCENT))
+
+	_mode_pick = OptionButton.new()
+	_mode_pick.add_item("King of the Hill  --  hold the body longest", 0)
+	_mode_pick.add_item("Memory Fragments  --  collect your set and escape", 1)
+	_mode_pick.item_selected.connect(func(i: int):
+		Net.set_config("mode", "koth" if i == 0 else "fragments"))
+	_host_box.add_child(_row("Game mode", _mode_pick))
+
+	_first_pick = OptionButton.new()
+	_first_pick.item_selected.connect(_on_first_body_picked)
+	_host_box.add_child(_row("Starts with the body", _first_pick))
+
+	_frag_pick = OptionButton.new()
+	# One fragment per room, so the manor's room count is the hard ceiling --
+	# the note asks for this to be surfaced rather than silently clamped.
+	for n in range(1, World.ROOMS.size() + 1):
+		_frag_pick.add_item("%d" % n, n)
+	_frag_pick.item_selected.connect(func(i: int):
+		Net.set_config("fragments", _frag_pick.get_item_id(i)))
+	_frag_row = _row("Fragments each", _frag_pick)
+	_host_box.add_child(_frag_row)
+	_host_box.add_child(Ui.note(
+		"Fragments are placed one per room, so %d is the most this manor can hold."
+		% World.ROOMS.size()))
+
+	col.add_child(Ui.rule())
+
+	# --- actions -----------------------------------------------------------
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	col.add_child(actions)
+
+	var leave := Ui.button("Leave")
+	leave.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	leave.pressed.connect(_leave)
+	actions.add_child(leave)
+
+	_ready_btn = Ui.button("Ready")
+	_ready_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ready_btn.pressed.connect(func(): Net.set_my_ready(not _am_ready()))
+	actions.add_child(_ready_btn)
+
+	_start = Ui.button("Start match")
+	_start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_start.pressed.connect(func(): Net.start_match())
+	actions.add_child(_start)
+
+func _row(label: String, control: Control) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	var l := Ui.label(label, 14)
+	l.custom_minimum_size = Vector2(190, 0)
+	h.add_child(l)
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(control)
+	return h
+
+# ---------------------------------------------------------------------------
+
+func _am_ready() -> bool:
+	var me := Net.local_id()
+	return Net.players.has(me) and Net.players[me].ready
+
+func _refresh() -> void:
+	_status.text = _status_line()
+
+	for c in _list.get_children():
+		c.queue_free()
+	for id in Net.ordered_ids():
+		_list.add_child(_player_row(id))
+
+	_host_box.visible = Net.is_host
+	_frag_row.visible = Net.config.get("mode", "koth") == "fragments"
+	_mode_pick.select(0 if Net.config.get("mode", "koth") == "koth" else 1)
+	_rebuild_first_body()
+	var frag: int = Net.config.get("fragments", 3)
+	_frag_pick.select(clampi(frag - 1, 0, _frag_pick.item_count - 1))
+
+	_ready_btn.text = "Not ready" if _am_ready() else "Ready"
+	_start.visible = Net.is_host
+	_start.disabled = not Net.everyone_ready() or Net.count() < 1
+	_start.text = "Start match" if Net.everyone_ready() else "Waiting for ready"
+
+func _status_line() -> String:
+	if not Net.is_online:
+		return "Offline."
+	if Net.is_host:
+		return "Hosting on port %d. %s  Steam invites need GodotSteam -- see the README." \
+			% [Net.PORT, _addresses()]
+	return "Connected to the host. Waiting for them to start."
+
+func _addresses() -> String:
+	var out: Array = []
+	for a in IP.get_local_addresses():
+		if a.contains(":") or a.begins_with("127."):
+			continue
+		out.append(a)
+	if out.is_empty():
+		return "No LAN address found."
+	return "Others on your network join at: %s." % ", ".join(out)
+
+func _player_row(id: int) -> Control:
+	var info: Dictionary = Net.players[id]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+
+	var swatch := ColorRect.new()
+	swatch.color = Tuning.PLAYER_COLORS[Net.index_of(id) % Tuning.PLAYER_COLORS.size()]
+	swatch.custom_minimum_size = Vector2(12, 12)
+	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(swatch)
+
+	var is_me := id == Net.local_id()
+	var tag: String = "%s%s%s" % [info.name, "  (you)" if is_me else "",
+		"  [host]" if id == Net.SERVER_ID else ""]
+	var name_label := Ui.label(tag, 14, Ui.TEXT if is_me else Ui.DIM)
+	name_label.custom_minimum_size = Vector2(170, 0)
+	row.add_child(name_label)
+
+	if is_me:
+		# Only your own pair is yours to change; everyone else's is visible, by
+		# design -- the whole point is that opponents can plan against it.
+		row.add_child(_role_pick(Roles.body_roles(), info.body_role, func(rid: String):
+			Net.set_my_roles(rid, Net.players[Net.local_id()].ghost_role)))
+		row.add_child(_role_pick(Roles.ghost_roles(), info.ghost_role, func(rid: String):
+			Net.set_my_roles(Net.players[Net.local_id()].body_role, rid)))
+	else:
+		var b := Roles.body_role(info.body_role)
+		var g := Roles.ghost_role(info.ghost_role)
+		var text := Ui.label("%s / %s" % [b.name, g.name], 13, Ui.DIM)
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(text)
+
+	var state := Ui.label("ready" if info.ready else "...", 13,
+		Color(0.6, 1.0, 0.7) if info.ready else Ui.DIM)
+	state.custom_minimum_size = Vector2(54, 0)
+	state.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(state)
+	return row
+
+func _role_pick(catalog: Array, current: String, on_pick: Callable) -> OptionButton:
+	var ob := OptionButton.new()
+	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in catalog.size():
+		var r: Dictionary = catalog[i]
+		# The catalogs have known holes; say so rather than quietly offering them.
+		ob.add_item(r.name + ("  (!)" if r.has("warn") else ""), i)
+		ob.set_item_tooltip(i, r.blurb + ("\n\n" + r.warn if r.has("warn") else ""))
+		if r.id == current:
+			ob.select(i)
+	ob.item_selected.connect(func(i: int): on_pick.call(catalog[i].id))
+	return ob
+
+func _rebuild_first_body() -> void:
+	var want: int = Net.config.get("first_body", 0)
+	_first_pick.clear()
+	_first_pick.add_item("Random", 0)
+	for id in Net.ordered_ids():
+		_first_pick.add_item(Net.players[id].name, id)
+	for i in _first_pick.item_count:
+		if _first_pick.get_item_id(i) == want:
+			_first_pick.select(i)
+
+func _on_first_body_picked(i: int) -> void:
+	Net.set_config("first_body", _first_pick.get_item_id(i))
+
+func _leave() -> void:
+	Net.leave()
+	get_tree().change_scene_to_file(MENU_SCENE)
+
+func _on_left(reason: String) -> void:
+	Net.last_notice = reason
+	get_tree().change_scene_to_file(MENU_SCENE)

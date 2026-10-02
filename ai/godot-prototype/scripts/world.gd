@@ -36,14 +36,50 @@ var _hud: HudLayer
 var _pause: PauseMenu
 var _clocks: Array[ObjClock] = []
 
+## True on the host, and offline. Clients simulate nothing: they send input up
+## and draw what comes back.
+var is_server := true
+
+const SNAPSHOT_HZ := 20.0
+var _snapshot_timer := 0.0
+## Dust dropped since the last snapshot, so clients can be told about it. The
+## body's client is never sent ghost positions, and dust is the only thing it
+## is allowed to see instead, so this cannot be left to client-side prediction.
+var pending_dust: Array = []
+var _dust: Array = []                 # [{node, t}] -- every puff in the manor
+var _by_net_index := {}
+## Memory Fragments mode. Server-owned: player index -> remaining positions.
+## Per ai/notes/Memory Fragment System.md every player has their OWN set, so
+## nobody competes for a pickup, and a fragment is visible only to its owner --
+## which online means it is only ever sent to that one client.
+var fragments := {}
+var fragment_target := 0
+var front_door := Vector3.ZERO
+
+var _books: Array = []                # live Book nodes (server)
+var _next_book_id := 1
+var _client_books := {}               # net id -> MeshInstance3D (client)
+var _frag_markers: Array = []
+
 func _ready() -> void:
-	randomize()
+	is_server = (not Net.is_online) or Net.is_host
+	Net.world = self
+	# One seed from the lobby, so every peer's manor and any randomised match
+	# state line up. Offline it is just a fresh shuffle.
+	if Net.is_online:
+		seed(Net.config.get("seed", 0))
+	else:
+		randomize()
 	_build_environment()
 	_build_room()
 	_build_objects()
 	_build_players()
 	_build_body()
 	_build_camera()
+	if mode() == "fragments":
+		_build_front_door()
+		if is_server:
+			_place_fragments()
 	_hud = HudLayer.new()
 	_hud.world = self
 	add_child(_hud)
@@ -53,13 +89,38 @@ func _ready() -> void:
 	# Nobody starts as the body; the first possession is won, not given.
 	_start_first_possession()
 
+## The match rules chosen in the lobby. Offline this is always King of the Hill.
+func mode() -> String:
+	return Net.config.get("mode", "koth") if Net.is_online else "koth"
+
+func _exit_tree() -> void:
+	if Net.world == self:
+		Net.world = null
+
 func _process(delta: float) -> void:
+	_age_dust(delta)
+	if mode() == "fragments":
+		_refresh_fragment_markers()
+	if Net.is_online:
+		if is_server:
+			_snapshot_timer -= delta
+			if _snapshot_timer <= 0.0:
+				_snapshot_timer = 1.0 / SNAPSHOT_HZ
+				_broadcast()
+		else:
+			_send_local_input()
+	if not is_server:
+		return
 	if winner == null:
 		elapsed += delta
-		for p in players:
-			if p.state == Player.State.BODY and p.body_time >= Tuning.WIN_BODY_SECONDS:
-				winner = p
-				push_log("%s WINS -- %ds of body time" % [p.label(), int(Tuning.WIN_BODY_SECONDS)])
+		if mode() == "fragments":
+			_tick_fragments()
+		else:
+			for p in players:
+				if p.state == Player.State.BODY and p.body_time >= Tuning.WIN_BODY_SECONDS:
+					winner = p
+					push_log("%s WINS -- %ds of body time"
+						% [p.label(), int(Tuning.WIN_BODY_SECONDS)])
 	if Input.is_key_pressed(KEY_R) and winner != null:
 		get_tree().reload_current_scene()
 	# Esc no longer quits outright -- PauseMenu owns it now.
@@ -95,6 +156,12 @@ func time_scale_at(pos: Vector3) -> float:
 
 func _start_first_possession() -> void:
 	var first: Player = players[randi() % players.size()]
+	# The lobby may have named who starts with it.
+	if Net.is_online and Net.config.get("first_body", 0) != 0:
+		for p in players:
+			if p.peer_id == Net.config.first_body:
+				first = p
+				break
 	_give_body_to(first)
 	push_log("%s starts with the body" % first.label())
 
@@ -181,6 +248,228 @@ func push_log(line: String, quiet := false) -> void:
 	log_lines.push_front({"text": line, "t": 4.0, "quiet": quiet})
 	if log_lines.size() > 8:
 		log_lines.resize(8)
+
+# ---------------------------------------------------------------------------
+# Networking
+# ---------------------------------------------------------------------------
+
+## Dust is world-owned rather than ghost-owned: it has to outlive the ghost
+## leaving, and online it must be drawable by a client that is never told where
+## that ghost is.
+func spawn_dust(pos: Vector3) -> void:
+	var puff := Vis.sphere(Tuning.DUST_SIZE, Color(0.85, 0.85, 0.95, 0.45), true)
+	puff.position = Vector3(pos.x, 0.12, pos.z)
+	add_child(puff)
+	_dust.append({"node": puff, "t": Tuning.DUST_LIFETIME})
+
+func _age_dust(delta: float) -> void:
+	for i in range(_dust.size() - 1, -1, -1):
+		var d = _dust[i]
+		d.t -= delta
+		var node: MeshInstance3D = d.node
+		if d.t <= 0.0 or not is_instance_valid(node):
+			if is_instance_valid(node):
+				node.queue_free()
+			_dust.remove_at(i)
+			continue
+		# Fade out while swelling, the same read the 2D puffs gave.
+		var a: float = clampf(d.t / Tuning.DUST_LIFETIME, 0.0, 1.0)
+		node.scale = Vector3.ONE * (1.0 + 1.6 * (1.0 - a))
+		Vis.set_color(node, Color(0.85, 0.85, 0.95, a * 0.45))
+
+func register_book(b: Book) -> void:
+	b.net_id = _next_book_id
+	_next_book_id += 1
+	_books.append(b)
+
+## The player this peer is actually driving.
+func local_player() -> Player:
+	if not Net.is_online:
+		return null
+	for p in players:
+		if p.peer_id == Net.local_id():
+			return p
+	return null
+
+func _send_local_input() -> void:
+	var me := local_player()
+	if me == null:
+		return
+	me.input.poll()
+	var mv := me.input.move_vector()
+	var aim := me.input.aim_dir(me.global_position, camera)
+	Net.send_input(Vector2(mv.x, mv.z), Vector2(aim.x, aim.z), me.input.buttons_mask())
+
+## Host: stash what a client says it is doing. Edge detection happens on the
+## host when the input is polled, so a dropped packet costs a frame rather than
+## sticking a button down.
+func receive_input(peer: int, move: Vector2, aim: Vector2, buttons: int) -> void:
+	for p in players:
+		if p.peer_id == peer:
+			p.input.net_move = Vector3(move.x, 0.0, move.y)
+			p.input.net_aim = Vector3(aim.x, 0.0, aim.y)
+			p.input.net_buttons = buttons
+			return
+
+func _broadcast() -> void:
+	for i in range(_books.size() - 1, -1, -1):
+		if not is_instance_valid(_books[i]):
+			_books.remove_at(i)
+	for id in Net.players:
+		if id == Net.SERVER_ID:
+			continue
+		Net.send_snapshot(id, _snapshot_for(id))
+	pending_dust.clear()
+
+## Build the snapshot this one client is allowed to have.
+##
+## ai/notes/Vision and Information.md: the body sees no ghosts. That is enforced
+## HERE, by leaving their positions out of the packet -- not by declining to
+## draw them. Anything a client is sent can be read back out of it, and
+## ai/notes/Technical Design.md calls this out as a datamining risk by name.
+##
+## Stats are a different matter: the damage race belongs on every HUD by design
+## (ai/notes/Controls and HUD.md), so Sanity and damage totals go to everyone.
+func _snapshot_for(peer: int) -> Dictionary:
+	var viewer_is_body := current_body_player != null \
+		and current_body_player.peer_id == peer
+
+	var ps := []
+	for p in players:
+		var hide := viewer_is_body and p.state != Player.State.BODY
+		var x := NAN
+		var z := NAN
+		if not hide:
+			x = p.global_position.x
+			z = p.global_position.z
+		ps.append([p.index, int(p.state), p.sanity, x, z, p.damage_dealt, p.body_time,
+			p.fragments_held])
+
+	var os := []
+	for o in objects:
+		if not is_instance_valid(o):
+			continue
+		var occ := -1
+		if o.occupant != null:
+			# The body is told something is in there, never who.
+			occ = -2 if viewer_is_body else o.occupant.index
+		os.append([o.net_index, occ, o.net_state()])
+
+	var ks := []
+	for b in _books:
+		if is_instance_valid(b):
+			ks.append([b.net_id, b.global_position.x, b.global_position.z,
+				atan2(b.dir.x, b.dir.z)])
+
+	var ds := []
+	for d in pending_dust:
+		ds.append([d.x, d.z])
+
+	# A fragment goes to exactly one client: its owner's. Nobody else's packet
+	# ever contains it, so nobody else's client can be made to show it.
+	var fs := []
+	if mode() == "fragments":
+		var owner := _player_for_peer(peer)
+		if owner != null:
+			for f in fragments.get(owner.index, []):
+				fs.append([f.x, f.z])
+
+	var body_idx := -1
+	if current_body_player != null:
+		body_idx = current_body_player.index
+	var win_idx := -1
+	if winner != null:
+		win_idx = winner.index
+
+	return {
+		"b": [host_body.global_position.x, host_body.global_position.z,
+			body_idx, host_body.invulnerable()],
+		"p": ps, "o": os, "k": ks, "d": ds, "w": win_idx,
+		"f": fs, "ft": fragment_target,
+	}
+
+func _player_for_peer(peer: int) -> Player:
+	for p in players:
+		if p.peer_id == peer:
+			return p
+	return null
+
+func apply_snapshot(s: Dictionary) -> void:
+	if is_server or players.is_empty():
+		return
+
+	var b: Array = s.b
+	host_body.global_position = Vector3(b[0], 0.0, b[1])
+	current_body_player = _player_at(b[2])
+	host_body.controller = current_body_player
+
+	for e in s.p:
+		var p := _player_at(e[0])
+		if p == null:
+			continue
+		p.state = e[1] as Player.State
+		p.sanity = e[2]
+		p.net_hidden = is_nan(e[3])
+		if not p.net_hidden:
+			p.global_position = Vector3(e[3], 0.0, e[4])
+		p.damage_dealt = e[5]
+		p.body_time = e[6]
+		p.fragments_held = e[7]
+
+	var seen := {}
+	for e in s.o:
+		var o = _by_net_index.get(e[0])
+		if o == null or not is_instance_valid(o):
+			continue
+		seen[e[0]] = true
+		var occ: int = e[1]
+		o.net_anonymous = occ == -2
+		o.occupant = _player_at(occ)
+		o.apply_net(e[2])
+	# Anything the host has stopped sending has been destroyed.
+	for idx in _by_net_index.keys():
+		var o = _by_net_index[idx]
+		if is_instance_valid(o) and not seen.has(idx):
+			o.destroy()
+
+	fragment_target = s.get("ft", 0)
+	var me := local_player()
+	if me != null:
+		var mine: Array = []
+		for e in s.get("f", []):
+			mine.append(Vector3(e[0], 0.0, e[1]))
+		fragments[me.index] = mine
+
+	_apply_books(s.k)
+	for d in s.d:
+		spawn_dust(Vector3(d[0], 0.0, d[1]))
+	winner = _player_at(s.w)
+
+func _player_at(idx: int) -> Player:
+	if idx < 0 or idx >= players.size():
+		return null
+	return players[idx]
+
+## Books are drawn from the snapshot rather than simulated, so a client never
+## disagrees with the host about whether one connected.
+func _apply_books(list: Array) -> void:
+	var seen := {}
+	for e in list:
+		var id: int = e[0]
+		seen[id] = true
+		var node: Node3D = _client_books.get(id)
+		if node == null or not is_instance_valid(node):
+			node = Vis.box(Vector3(0.3, 0.1, 0.22), Color(0.85, 0.78, 0.62))
+			add_child(node)
+			_client_books[id] = node
+		node.position = Vector3(e[1], Tuning.PROJECTILE_Y, e[2])
+		node.rotation.y = e[3]
+	for id in _client_books.keys():
+		if not seen.has(id):
+			var n = _client_books[id]
+			if is_instance_valid(n):
+				n.queue_free()
+			_client_books.erase(id)
 
 # ---------------------------------------------------------------------------
 # Construction
@@ -466,6 +755,8 @@ func _build_objects() -> void:
 				c.setup(self, pos)
 				_clocks.append(c)
 				o = c
+		o.net_index = objects.size()
+		_by_net_index[o.net_index] = o
 		objects.append(o)
 		add_child(o)
 
@@ -480,6 +771,8 @@ func _build_objects() -> void:
 	for d in doors:
 		var dr := ObjDoor.new()
 		dr.setup_door(self, Vector3(d[0], 0.0, d[1]) * Tuning.S, d[2], d[3])
+		dr.net_index = objects.size()
+		_by_net_index[dr.net_index] = dr
 		objects.append(dr)
 		add_child(dr)
 
@@ -487,7 +780,22 @@ func _build_objects() -> void:
 ## the headless self-test to stand up a 4-player match without gamepads).
 var forced_devices: Array[int] = []
 
+## One ghost per corner wing, so nobody starts on top of anyone else.
+const SPAWNS := [
+	Vector3(200, 0, 200),       # Library
+	Vector3(1400, 0, 200),      # Conservatory
+	Vector3(200, 0, 800),       # Kitchen
+	Vector3(1480, 0, 820),      # Billiard Room
+	Vector3(760, 0, 120),       # Dining Room
+	Vector3(1050, 0, 200),      # Study
+	Vector3(900, 0, 640),       # Entrance Hall
+	Vector3(1200, 0, 800),      # Drawing Room
+]
+
 func _build_players() -> void:
+	if Net.is_online:
+		_build_online_players()
+		return
 	# Two keyboard players always, plus one per connected gamepad, capped at 4.
 	var devices: Array[int] = [
 		PlayerInput.Device.KEYBOARD_WASD,
@@ -500,17 +808,29 @@ func _build_players() -> void:
 	if not forced_devices.is_empty():
 		devices = forced_devices
 
-	# One ghost per corner wing, so nobody starts on top of anyone else.
-	var spawns := [
-		Vector3(200, 0, 200),       # Library
-		Vector3(1400, 0, 200),      # Conservatory
-		Vector3(200, 0, 800),       # Kitchen
-		Vector3(1480, 0, 820),      # Billiard Room
-	]
 	for i in devices.size():
 		var p := Player.new()
 		p.setup(self, i, PlayerInput.new(devices[i]))
-		p.position = (spawns[i % spawns.size()] as Vector3) * Tuning.S
+		p.position = (SPAWNS[i % SPAWNS.size()] as Vector3) * Tuning.S
+		players.append(p)
+		add_child(p)
+
+## Online: exactly one player per peer, in the lobby's order, so every peer
+## agrees on who is P1 without replicating it. Only the local one reads a
+## keyboard; the rest are fed from the network on the host and are inert on
+## clients.
+func _build_online_players() -> void:
+	var ids := Net.ordered_ids()
+	for i in ids.size():
+		var id: int = ids[i]
+		var device := PlayerInput.Device.KEYBOARD_WASD if id == Net.local_id() \
+			else PlayerInput.Device.NETWORK
+		var p := Player.new()
+		p.setup(self, i, PlayerInput.new(device))
+		p.peer_id = id
+		p.body_role_id = Net.players[id].get("body_role", "")
+		p.ghost_role_id = Net.players[id].get("ghost_role", "")
+		p.position = (SPAWNS[i % SPAWNS.size()] as Vector3) * Tuning.S
 		players.append(p)
 		add_child(p)
 
@@ -542,3 +862,91 @@ func apply_camera() -> void:
 	# Pivot back around the room centre, so any tilt keeps the room framed.
 	camera.position = centre + Vector3(0.0, cos(tilt), sin(tilt)) * Tuning.CAM_HEIGHT
 	camera.rotation = Vector3(-PI / 2.0 + tilt, 0.0, 0.0)
+
+# ---------------------------------------------------------------------------
+# Memory Fragments mode
+# ---------------------------------------------------------------------------
+#
+# ai/notes/Memory Fragment System.md, in full:
+#   - every player has their own set, so nobody competes for a pickup
+#   - a fragment is visible only to its owner
+#   - they can only be picked up while holding the body
+#   - collected fragments are permanent; ejection takes nothing back
+#   - placement is random, ONE PER ROOM, up to the count set in the lobby
+#
+# Collecting the set unlocks the front door; touching it ends the match
+# (ai/notes/Escape System.md -- there is no escape channel, the door is instant).
+
+const FRAGMENT_PICKUP := 0.9        # metres
+const FRAGMENT_INSET := 45.0        # design units in from a room's corner
+
+func _place_fragments() -> void:
+	fragment_target = clampi(int(Net.config.get("fragments", 3)), 1, ROOMS.size())
+	for p in players:
+		var pool := ROOMS.duplicate()
+		pool.shuffle()
+		var spots: Array = []
+		for i in mini(fragment_target, pool.size()):
+			spots.append(_fragment_spot(pool[i].rect))
+		fragments[p.index] = spots
+
+## A walkable spot in a room. The layout deliberately puts furniture in the
+## middle of rooms, so the inset corners are exactly where the body can go.
+func _fragment_spot(rect: Rect2) -> Vector3:
+	var inset := Vector2(
+		minf(FRAGMENT_INSET, rect.size.x * 0.3),
+		minf(FRAGMENT_INSET, rect.size.y * 0.3))
+	var x: float = rect.position.x + (inset.x if randf() < 0.5 else rect.size.x - inset.x)
+	var z: float = rect.position.y + (inset.y if randf() < 0.5 else rect.size.y - inset.y)
+	return Vector3(x, 0.0, z) * Tuning.S
+
+func _tick_fragments() -> void:
+	var holder := current_body_player
+	if holder == null:
+		return
+	var mine: Array = fragments.get(holder.index, [])
+	for i in range(mine.size() - 1, -1, -1):
+		if World.flat_dist(host_body.global_position, mine[i]) <= FRAGMENT_PICKUP:
+			mine.remove_at(i)
+			holder.fragments_held += 1
+			push_log("%s recovers a memory -- %d of %d"
+				% [holder.label(), holder.fragments_held, fragment_target])
+	# Set complete: the front door opens, and touching it ends the match.
+	if mine.is_empty() and holder.fragments_held >= fragment_target:
+		if World.flat_dist(host_body.global_position, front_door) <= 1.4:
+			winner = holder
+			push_log("%s ESCAPES through the front door" % holder.label())
+
+func fragments_for_local() -> Array:
+	# Online a client is only ever sent its own; offline, where one screen shows
+	# everything anyway, the useful set is whoever currently holds the body.
+	if Net.is_online:
+		var me := local_player()
+		return fragments.get(me.index, []) if me != null else []
+	if current_body_player == null:
+		return []
+	return fragments.get(current_body_player.index, [])
+
+func _build_front_door() -> void:
+	front_door = Vector3(640.0, 0.0, 862.0) * Tuning.S
+	var frame := Vis.box(Vector3(2.6, 2.0, 0.35), Color(0.55, 0.40, 0.20))
+	frame.position = front_door + Vector3(0.0, 1.0, 0.25)
+	add_child(frame)
+	var tag := Vis.label("Front Door", Color(1.0, 0.85, 0.55, 0.55), 0.85)
+	tag.position = front_door + Vector3(0.0, 2.4, 0.0)
+	add_child(tag)
+
+## Markers for the fragments this screen is allowed to see. Rebuilt each frame
+## rather than tracked, because online the set arrives in snapshots.
+func _refresh_fragment_markers() -> void:
+	var want: Array = fragments_for_local()
+	while _frag_markers.size() < want.size():
+		var m := Vis.sphere(0.22, Color(1.0, 0.88, 0.45, 0.85), true)
+		add_child(m)
+		_frag_markers.append(m)
+	for i in _frag_markers.size():
+		var m: Node3D = _frag_markers[i]
+		m.visible = i < want.size()
+		if m.visible:
+			var bob: float = sin(Time.get_ticks_msec() / 320.0 + i) * 0.12
+			m.position = (want[i] as Vector3) + Vector3(0.0, 0.85 + bob, 0.0)

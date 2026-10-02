@@ -76,16 +76,26 @@ func secondary(_aim: Vector3) -> void:
 	_lock_time = Tuning.DOOR_LOCK_TIME
 	_lock_cd = Tuning.DOOR_LOCK_CD
 
+func net_state() -> Array:
+	return [open, locked, _broken, _break_hits]
+
+func apply_net(s: Array) -> void:
+	open = s[0]
+	locked = s[1]
+	_broken = s[2]
+	_break_hits = s[3]
+
 func _process(delta: float) -> void:
 	var d := delta * world.time_scale_at(global_position)
-	if _toggle_cd > 0.0:
-		_toggle_cd = maxf(0.0, _toggle_cd - d)
-	if _lock_cd > 0.0:
-		_lock_cd = maxf(0.0, _lock_cd - d)
-	if locked:
-		_lock_time -= d
-		if _lock_time <= 0.0:
-			locked = false
+	if world.is_server:
+		if _toggle_cd > 0.0:
+			_toggle_cd = maxf(0.0, _toggle_cd - d)
+		if _lock_cd > 0.0:
+			_lock_cd = maxf(0.0, _lock_cd - d)
+		if locked:
+			_lock_time -= d
+			if _lock_time <= 0.0:
+				locked = false
 
 	var passable := open or _broken
 	if _blocker != null:

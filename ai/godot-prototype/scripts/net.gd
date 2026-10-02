@@ -1,0 +1,291 @@
+extends Node
+
+## Networking and the lobby. Autoloaded, so it survives the menu -> lobby ->
+## match scene changes and sits at the same path (/root/Net) on every peer,
+## which is what lets its RPCs resolve.
+##
+## MODEL: the host is authoritative and also plays. Clients simulate nothing --
+## they send input up and render the snapshots that come back. That is the only
+## model that can honour ai/notes/Vision and Information.md, which requires the
+## body's client to never be SENT ghost positions rather than merely to not draw
+## them; anything a client is told can be read out of it.
+##
+## TRANSPORT: ENet. Steam is a drop-in at exactly one place -- see make_peer()
+## below -- because GodotSteam's SteamMultiplayerPeer implements the same
+## MultiplayerPeer interface that Godot's high-level RPCs sit on.
+
+const PORT := 7717
+const MAX_PLAYERS := 8           # ai/notes: the design targets 2-8
+const SERVER_ID := 1
+
+signal lobby_changed()
+signal match_started()
+signal left(reason: String)
+
+## Peer id -> {name, body_role, ghost_role, ready}
+var players := {}
+var config := {
+	"mode": "koth",              # "koth" | "fragments"
+	"first_body": 0,             # peer id, or 0 for random
+	"fragments": 3,
+	"seed": 0,
+}
+
+var is_online := false
+var is_host := false
+var local_name := "Player"
+
+## The live World while a match runs. The match RPCs live on this autoload
+## rather than on World because /root/Net resolves on every peer at all times,
+## while the match scene appears at slightly different moments on each.
+var world: Node = null
+
+## Why the last connection ended, shown once by the main menu.
+var last_notice := ""
+
+func _ready() -> void:
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected)
+	multiplayer.connection_failed.connect(func(): _fail("Could not reach that host."))
+	multiplayer.server_disconnected.connect(func(): _fail("The host closed the lobby."))
+
+# ---------------------------------------------------------------------------
+# Transport
+# ---------------------------------------------------------------------------
+
+## The one function Steam replaces.
+##
+## With GodotSteam installed, hosting becomes:
+##     var peer := SteamMultiplayerPeer.new()
+##     peer.create_host(0)                 # plus Steam.createLobby(...)
+## and joining becomes peer.create_client(host_steam_id, 0), driven by the
+## lobby id that arrives through Steam's friend-invite / join-game callback.
+## Everything above this line is unchanged, because both are MultiplayerPeer.
+##
+## Not wired up here: GodotSteam is a native GDExtension that is not in this
+## project, and friend invites cannot be exercised without two Steam accounts.
+## See the README section "Going through Steam".
+static func make_peer() -> ENetMultiplayerPeer:
+	return ENetMultiplayerPeer.new()
+
+static func steam_available() -> bool:
+	return ClassDB.class_exists("SteamMultiplayerPeer")
+
+func host_lobby(player_name: String) -> String:
+	leave()
+	local_name = player_name
+	var peer := make_peer()
+	var err := peer.create_server(PORT, MAX_PLAYERS)
+	if err != OK:
+		return "Could not open port %d (error %d)." % [PORT, err]
+	multiplayer.multiplayer_peer = peer
+	is_online = true
+	is_host = true
+	players = {}
+	_add_player(SERVER_ID, player_name)
+	config.first_body = 0
+	lobby_changed.emit()
+	return ""
+
+func join_lobby(address: String, player_name: String) -> String:
+	leave()
+	local_name = player_name
+	var peer := make_peer()
+	var err := peer.create_client(address.strip_edges(), PORT)
+	if err != OK:
+		return "Could not dial %s (error %d)." % [address, err]
+	multiplayer.multiplayer_peer = peer
+	is_online = true
+	is_host = false
+	return ""
+
+func leave() -> void:
+	if multiplayer.multiplayer_peer != null \
+			and not multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = null
+	is_online = false
+	is_host = false
+	players = {}
+
+func local_id() -> int:
+	if not is_online:
+		return SERVER_ID
+	return multiplayer.get_unique_id()
+
+func _fail(reason: String) -> void:
+	leave()
+	left.emit(reason)
+
+# ---------------------------------------------------------------------------
+# Lobby membership
+# ---------------------------------------------------------------------------
+
+func _add_player(id: int, who: String) -> void:
+	players[id] = {
+		"name": who,
+		"body_role": Roles.body_roles()[0].id,
+		"ghost_role": Roles.ghost_roles()[0].id,
+		"ready": false,
+	}
+
+func _on_peer_connected(id: int) -> void:
+	if not is_host:
+		return
+	# The client introduces itself; until then it holds a placeholder seat.
+	if not players.has(id):
+		_add_player(id, "Joining...")
+	_push_lobby()
+
+func _on_peer_disconnected(id: int) -> void:
+	if not is_host:
+		return
+	players.erase(id)
+	if config.first_body == id:
+		config.first_body = 0
+	_push_lobby()
+
+func _on_connected() -> void:
+	_introduce.rpc_id(SERVER_ID, local_name)
+
+## Ordered peer ids. Player colour and index come from this, so every peer
+## agrees on who is P1 without having to replicate it.
+func ordered_ids() -> Array:
+	var ids := players.keys()
+	ids.sort()
+	return ids
+
+func index_of(id: int) -> int:
+	return ordered_ids().find(id)
+
+func count() -> int:
+	return players.size()
+
+func everyone_ready() -> bool:
+	if players.is_empty():
+		return false
+	for id in players:
+		if not players[id].ready:
+			return false
+	return true
+
+# ---------------------------------------------------------------------------
+# Lobby RPCs
+# ---------------------------------------------------------------------------
+
+@rpc("any_peer", "call_remote", "reliable")
+func _introduce(who: String) -> void:
+	if not is_host:
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if not players.has(id):
+		_add_player(id, who)
+	else:
+		players[id].name = who
+	_push_lobby()
+
+@rpc("any_peer", "call_remote", "reliable")
+func _set_roles(body_role: String, ghost_role: String) -> void:
+	if not is_host:
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if players.has(id):
+		players[id].body_role = body_role
+		players[id].ghost_role = ghost_role
+		_push_lobby()
+
+@rpc("any_peer", "call_remote", "reliable")
+func _set_ready(flag: bool) -> void:
+	if not is_host:
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if players.has(id):
+		players[id].ready = flag
+		_push_lobby()
+
+@rpc("authority", "call_remote", "reliable")
+func _lobby_sync(p: Dictionary, c: Dictionary) -> void:
+	players = p
+	config = c
+	lobby_changed.emit()
+
+func _push_lobby() -> void:
+	if not is_host:
+		return
+	_lobby_sync.rpc(players, config)
+	lobby_changed.emit()
+
+# ---------------------------------------------------------------------------
+# Local edits (host applies directly, clients ask)
+# ---------------------------------------------------------------------------
+
+func set_my_roles(body_role: String, ghost_role: String) -> void:
+	var id := local_id()
+	if players.has(id):
+		players[id].body_role = body_role
+		players[id].ghost_role = ghost_role
+	if is_host:
+		_push_lobby()
+	else:
+		_set_roles.rpc_id(SERVER_ID, body_role, ghost_role)
+		lobby_changed.emit()
+
+func set_my_ready(flag: bool) -> void:
+	var id := local_id()
+	if players.has(id):
+		players[id].ready = flag
+	if is_host:
+		_push_lobby()
+	else:
+		_set_ready.rpc_id(SERVER_ID, flag)
+		lobby_changed.emit()
+
+## Host only: the match rules.
+func set_config(key: String, value: Variant) -> void:
+	if not is_host:
+		return
+	config[key] = value
+	_push_lobby()
+
+# ---------------------------------------------------------------------------
+# In-match traffic
+# ---------------------------------------------------------------------------
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _player_input(move: Vector2, aim: Vector2, buttons: int) -> void:
+	if not is_host or world == null:
+		return
+	world.receive_input(multiplayer.get_remote_sender_id(), move, aim, buttons)
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _snapshot(snap: Dictionary) -> void:
+	if world != null:
+		world.apply_snapshot(snap)
+
+func send_input(move: Vector2, aim: Vector2, buttons: int) -> void:
+	_player_input.rpc_id(SERVER_ID, move, aim, buttons)
+
+func send_snapshot(peer: int, snap: Dictionary) -> void:
+	_snapshot.rpc_id(peer, snap)
+
+# ---------------------------------------------------------------------------
+# Starting the match
+# ---------------------------------------------------------------------------
+
+func start_match() -> void:
+	if not is_host:
+		return
+	# One seed, chosen once, so every peer lays out fragments identically.
+	config.seed = randi()
+	if config.first_body == 0 or not players.has(config.first_body):
+		config.first_body = ordered_ids()[randi() % players.size()]
+	_push_lobby()
+	_begin.rpc(config)          # call_local: this fires on the host too
+
+## Signals rather than changing the scene itself: whoever is showing the lobby
+## owns that, and it keeps the start path drivable from a test.
+@rpc("authority", "call_local", "reliable")
+func _begin(c: Dictionary) -> void:
+	config = c
+	match_started.emit()

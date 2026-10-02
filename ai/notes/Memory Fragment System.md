@@ -6,6 +6,13 @@ status: derived
 
 # Memory Fragment System
 
+> [!success] Built
+> Implemented as the **Memory Fragments** game mode: own set per player, one per
+> room, owner-only, collectable only in Body State, permanent across ejection, and
+> the front door ends the match on touch.
+> One rule is **not** built: ghosts watching the body do not see the body's
+> fragments (see [[Vision and Information]]). See [[Implementation Status]].
+
 The progress currency. Fragments are the reason to want the body at all.
 
 ## Rules

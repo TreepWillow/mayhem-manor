@@ -229,6 +229,32 @@ func _ready() -> void:
 	check(shelf._windup <= 0.0, "empty shelf cannot throw")
 
 	# ---------------------------------------------------------------------
+	print("\n--- roles are locked in and actually do something ---")
+	var ids := {}
+	var catalog_ok := true
+	for r in Roles.body_roles() + Roles.ghost_roles():
+		if ids.has(r.id) or not r.has("blurb") or not r.has("mods"):
+			catalog_ok = false
+		ids[r.id] = true
+	check(catalog_ok, "every role has a unique id, a blurb and modifiers")
+	check(Roles.body_role("nonsense").id == Roles.body_roles()[0].id,
+		"an unknown role id falls back rather than crashing a match")
+
+	var rp: Player = w.players[0]
+	var plain_regen := rp.regen_rate()
+	rp.ghost_role_id = "banshee"
+	check(rp.regen_rate() > plain_regen,
+		"the Banshee's ghost role raises regen (%.2f -> %.2f)" % [plain_regen, rp.regen_rate()])
+	rp.body_role_id = "cleric"
+	check(rp.body_mod("drain") < 1.0, "the Cleric's body role slows the body's drain")
+	check(is_equal_approx(rp.body_mod("move"), 1.0),
+		"a modifier the role does not mention defaults to 1.0")
+	rp.ghost_role_id = ""
+	rp.body_role_id = ""
+	check(is_equal_approx(rp.regen_rate(), plain_regen),
+		"no role selected leaves every number exactly as tuning.gd set it")
+
+	# ---------------------------------------------------------------------
 	print("\n--- the manor floor plan ---")
 	var kinds := {"box": 0, "shelf": 0, "clock": 0, "door": 0}
 	for o in w.objects:

@@ -6,6 +6,12 @@ status: derived
 
 # Escape System
 
+> [!success] Front door built; Daylight Timer not
+> In Memory Fragments mode, collecting your set unlocks the front door in the
+> Entrance Hall and touching it ends the match immediately — no escape channel,
+> as written. The **Daylight Timer is not implemented**, so no mode ends on time.
+> See [[Implementation Status]].
+
 How a match is actually won.
 
 ## Front door escape

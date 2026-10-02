@@ -9,6 +9,7 @@ extends Area3D
 
 var world: World
 var thrower: Player
+var net_id := 0
 var dir := Vector3.RIGHT
 var life := Tuning.BOOK_LIFETIME
 
@@ -30,6 +31,8 @@ func setup(p_world: World, pos: Vector3, p_dir: Vector3, p_thrower: Player) -> v
 	body_entered.connect(_on_body_entered)
 
 func _process(delta: float) -> void:
+	if not world.is_server:
+		return                      # clients are told where books are
 	var d := delta * world.time_scale_at(global_position)
 	position += dir * Tuning.BOOK_SPEED * d
 	life -= d

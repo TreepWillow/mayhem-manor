@@ -17,6 +17,17 @@ var index := 0
 var color := Color.WHITE
 var input: PlayerInput
 
+## Online only: which peer drives this player, and the role pair they locked in
+## back in the lobby. Roles persist for the whole match, per
+## ai/notes/Lobby and Match Settings.md -- they are not re-picked on possession.
+var peer_id := 0
+var body_role_id := ""
+var ghost_role_id := ""
+
+## Client only: the host did not send this ghost's position, because the player
+## receiving the snapshot is holding the body and is not allowed to know.
+var net_hidden := false
+
 # --- The one bar. Ghost currency and body health are the same number. -------
 var sanity := Tuning.SANITY_START
 var state: State = State.GHOST
@@ -27,10 +38,12 @@ var damage_dealt := 0.0
 var body_time := 0.0
 # Body exchanges sat out, for catch-up regen.
 var exchanges_sat_out := 0
+## Memory Fragments mode. Collected fragments are permanent -- ejection takes
+## nothing back -- so this only ever goes up (ai/notes/Memory Fragment System).
+var fragments_held := 0
 
 var possessed: Possessable = null
 
-var _dust: Array = []          # [{node: MeshInstance3D, t: float}]
 var _dust_timer := 0.0
 var _launch_vel := Vector3.ZERO
 var _launch_time := 0.0
@@ -51,27 +64,42 @@ func _ready() -> void:
 func label() -> String:
 	return "P%d" % (index + 1)
 
+func display_name() -> String:
+	if peer_id != 0 and Net.players.has(peer_id):
+		return Net.players[peer_id].name
+	return label()
+
+## Role modifiers. Offline, or before a lobby has run, these are all 1.0.
+func ghost_mod(key: String) -> float:
+	if ghost_role_id.is_empty():
+		return 1.0
+	return Roles.mod(Roles.ghost_role(ghost_role_id), key)
+
+func body_mod(key: String) -> float:
+	if body_role_id.is_empty():
+		return 1.0
+	return Roles.mod(Roles.body_role(body_role_id), key)
+
 func regen_rate() -> float:
-	if not Tuning.CATCHUP_ENABLED:
-		return Tuning.GHOST_REGEN
-	return Tuning.GHOST_REGEN + Tuning.CATCHUP_PER_EXCHANGE * float(exchanges_sat_out)
+	var base := Tuning.GHOST_REGEN
+	if Tuning.CATCHUP_ENABLED:
+		base += Tuning.CATCHUP_PER_EXCHANGE * float(exchanges_sat_out)
+	return base * ghost_mod("regen")
 
 func _process(delta: float) -> void:
-	if world.winner != null:
-		return
-	input.poll()
+	# Clients simulate nothing; their state arrives in snapshots. They still run
+	# the presentation below, so avatars still bob and dust still fades.
+	if world.is_server and world.winner == null:
+		input.poll()
+		var scaled := delta * world.time_scale_at(global_position)
+		match state:
+			State.GHOST:
+				_tick_ghost(scaled)
+			State.BODY:
+				_tick_body(scaled)
+			State.POSSESSING:
+				_tick_possessing(scaled)
 
-	var scaled := delta * world.time_scale_at(global_position)
-
-	match state:
-		State.GHOST:
-			_tick_ghost(scaled)
-		State.BODY:
-			_tick_body(scaled)
-		State.POSSESSING:
-			_tick_possessing(scaled)
-
-	_age_dust(delta)
 	_update_avatar(delta)
 
 # ---------------------------------------------------------------------------
@@ -83,7 +111,7 @@ func _tick_ghost(delta: float) -> void:
 
 	var running := input.pressed(PlayerInput.A_RUN)
 	var speed := Tuning.GHOST_RUN_SPEED if running else Tuning.GHOST_WALK_SPEED
-	var vel := input.move_vector() * speed
+	var vel := input.move_vector() * (speed * ghost_mod("move"))
 
 	# Ejection launch decays on top of normal control.
 	if _launch_time > 0.0:
@@ -100,15 +128,18 @@ func _tick_ghost(delta: float) -> void:
 	if running and vel.length_squared() > 0.0001:
 		_dust_timer -= delta
 		if _dust_timer <= 0.0:
-			_dust_timer = Tuning.DUST_INTERVAL
+			# A quieter ghost drops puffs further apart, so there is less of a
+			# trail to follow rather than fainter puffs to squint at.
+			_dust_timer = Tuning.DUST_INTERVAL / maxf(ghost_mod("dust"), 0.05)
 			_spawn_dust()
+			world.pending_dust.append(global_position)
 
 	if input.just_pressed(PlayerInput.A_CONFIRM):
 		_try_possess()
 
 func _try_possess() -> void:
 	var best: Possessable = null
-	var best_d := Tuning.POSSESS_RANGE
+	var best_d := Tuning.POSSESS_RANGE * ghost_mod("possess_range")
 	for o in world.objects:
 		# Belt and braces: destroy() keeps this array clean, but a freed entry
 		# here would crash every possession attempt for the rest of the match.
@@ -164,7 +195,7 @@ func release_object() -> void:
 func _tick_body(delta: float) -> void:
 	body_time += delta
 	# The body only ever drains. No regen in this state.
-	sanity -= Tuning.BODY_PASSIVE_DRAIN * delta
+	sanity -= Tuning.BODY_PASSIVE_DRAIN * body_mod("drain") * delta
 	global_position = World.flat(world.host_body.global_position)
 	if sanity <= 0.0:
 		sanity = 0.0
@@ -220,7 +251,7 @@ func _build_avatar() -> void:
 	_avatar.add_child(tag)
 
 func _update_avatar(delta: float) -> void:
-	_avatar.visible = state == State.GHOST
+	_avatar.visible = state == State.GHOST and not net_hidden
 	if not _avatar.visible:
 		return
 	# A slow hover, so a parked ghost still looks alive.
@@ -231,23 +262,7 @@ func _update_avatar(delta: float) -> void:
 		_hem.rotation.y = atan2(f.x, f.z)
 
 func _spawn_dust() -> void:
-	# Dust lives in world space, not on the player, so it stays where it fell.
-	var puff := Vis.sphere(Tuning.DUST_SIZE, Color(0.85, 0.85, 0.95, 0.45), true)
-	puff.position = global_position + Vector3(0.0, 0.12, 0.0)
-	world.add_child(puff)
-	_dust.append({"node": puff, "t": Tuning.DUST_LIFETIME})
-
-func _age_dust(delta: float) -> void:
-	for i in range(_dust.size() - 1, -1, -1):
-		var d = _dust[i]
-		d.t -= delta
-		var node: MeshInstance3D = d.node
-		if d.t <= 0.0 or not is_instance_valid(node):
-			if is_instance_valid(node):
-				node.queue_free()
-			_dust.remove_at(i)
-			continue
-		# Fade out while swelling, the same read the 2D puffs gave.
-		var a: float = clampf(d.t / Tuning.DUST_LIFETIME, 0.0, 1.0)
-		node.scale = Vector3.ONE * (1.0 + 1.6 * (1.0 - a))
-		Vis.set_color(node, Color(0.85, 0.85, 0.95, a * 0.45))
+	# Dust is owned by the World, not by the ghost who dropped it: it has to
+	# outlive the ghost leaving, and online it has to be drawable by a client
+	# that is never told where that ghost is.
+	world.spawn_dust(global_position)

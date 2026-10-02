@@ -14,6 +14,13 @@ extends Node3D
 
 var world: World
 var occupant: Player = null
+## Position in the build order. Stable for the life of the match even after
+## objects are destroyed, so snapshots can name one without the array index
+## shifting under them.
+var net_index := -1
+## Client only: something is in this object, but this viewer is holding the body
+## and is not allowed to know who. The "Haunted" tell from the design notes.
+var net_anonymous := false
 var display_name := "Object"
 var radius := 26.0 * Tuning.S
 
@@ -64,6 +71,15 @@ func primary(_aim: Vector3) -> void:
 func secondary(_aim: Vector3) -> void:
 	pass
 
+## The authoritative per-type state a client needs to draw this object.
+## Occupancy is handled by World instead, because who is inside is filtered
+## per client and the object does not know who is watching.
+func net_state() -> Array:
+	return []
+
+func apply_net(_s: Array) -> void:
+	pass
+
 ## A static collider matching a mesh of `size` centred at `height / 2`.
 ##
 ## Objects that never move can be solid; the Box deliberately is not, because it
@@ -111,8 +127,12 @@ func body() -> HostBody:
 	return world.host_body
 
 func hit_body(amount: float) -> void:
-	if world.host_body != null:
-		world.host_body.take_damage(amount, occupant)
+	if world.host_body == null:
+		return
+	var scaled := amount
+	if occupant != null:
+		scaled *= occupant.ghost_mod("damage")
+	world.host_body.take_damage(scaled, occupant)
 
 ## Flat distance from this object to the body, or INF if there isn't one.
 func dist_to_body() -> float:
@@ -126,10 +146,14 @@ func dist_to_body() -> float:
 ## `draw_string` call per object.
 func update_common(extra := "") -> void:
 	if _halo != null:
-		_halo.visible = occupant != null
+		_halo.visible = occupant != null or net_anonymous
 		if occupant != null:
 			Vis.set_color(_halo, Color(occupant.color.r, occupant.color.g,
 				occupant.color.b, 0.55))
+		elif net_anonymous:
+			# Something is wrong with this object; the body does not get to know
+			# whose colour it is.
+			Vis.set_color(_halo, Color(0.85, 0.85, 0.90, 0.5))
 	if _label != null:
 		_label.text = display_name if extra.is_empty() else "%s  %s" % [display_name, extra]
 		_label.modulate = Color(1, 1, 1, 0.75) if occupant != null else Color(1, 1, 1, 0.45)

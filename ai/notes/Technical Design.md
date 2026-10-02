@@ -47,11 +47,34 @@ of tilt. The prototype exposes it as one constant so it can be answered by feel.
 
 PC and Console.
 
-## Networking — TBD
+## Networking — decided and built
 
-Candidates listed:
-- Godot high-level multiplayer
-- Steam Networking
+> [!success] Implemented
+> **Godot high-level multiplayer over ENet**, host-authoritative, up to 8 players.
+> Steam Networking remains the intended production transport and is one function
+> away — `Net.make_peer()` — because `SteamMultiplayerPeer` implements the same
+> interface. See [[Implementation Status]].
+
+The requirements below were the reason for picking host-authority with per-client
+filtering; the build satisfies the first two outright, and the rest partially:
+
+- ✅ **Per-client visibility** — enforced when the snapshot is built, so the body's
+  client is never *sent* ghost positions, who is inside a haunted object, or anyone
+  else's fragments. Verified by the two-process networking test.
+- ✅ **Authoritative Sanity** — the host owns every bar and the damage tally, and
+  broadcasts the standings.
+- ✅ **State handoff** — ejection moves control of one entity between peers.
+- ✅ **Per-match, per-player fragment layouts** — generated host-side from one
+  lobby seed; each client is told only its own.
+- ✅ **Lobby-configured rules** — replicated to every peer before the match starts.
+- ⬜ **Persistent per-player progress** survives possession changes in-match, but
+  nothing persists across matches.
+- ⬜ **2–8 players with many simultaneous physics objects** — the ceiling is 8, but
+  it has only been exercised with 2.
+
+Candidates originally listed:
+- Godot high-level multiplayer ← chosen
+- Steam Networking ← still the goal for shipping
 
 Reference material collected in `README.md`:
 - [Steam multiplayer in Godot](https://www.youtube.com/watch?v=rQ9mDxvuoeA)
@@ -85,11 +108,19 @@ This is not an incidental decision — the core mechanics are networking problem
   clients mid-match — ownership transfer, not spawning.
 - **2–8 players** with many simultaneously active physics objects.
 
-## Physics — TBD
+## Physics — prototyped
 
 Nearly every object lunges, rolls, or throws projectiles, and the Clock slows
 *everything* in a radius including projectiles. Time scaling within a region is worth
 prototyping early since it constrains how projectiles can be implemented.
+
+> [!success] Answered
+> The Clock was built first for exactly this reason. Region time scaling works by
+> folding a per-position scale into each entity's own delta, and into velocity
+> before `move_and_slide` for the body. The constraint it imposes is real: every
+> projectile must advance itself by a scaled delta rather than by physics, which is
+> why `book.gd` moves by hand. The Clock is deliberately not slowed by its own aura,
+> or it could never switch the field off again.
 
 ## Audio middleware — TBD
 

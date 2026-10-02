@@ -85,15 +85,23 @@ func secondary(_aim: Vector3) -> void:
 		hit_body(Tuning.CLOCK_TICK_DAMAGE)
 		_tick_cd = Tuning.CLOCK_TICK_CD
 
+func net_state() -> Array:
+	return [_aura_time, _aura_cd]
+
+func apply_net(s: Array) -> void:
+	_aura_time = s[0]
+	_aura_cd = s[1]
+
 func _process(delta: float) -> void:
 	# The clock itself is deliberately NOT slowed by its own aura -- otherwise
 	# it can never turn the field off again.
-	if _aura_time > 0.0:
-		_aura_time = maxf(0.0, _aura_time - delta)
-	if _aura_cd > 0.0:
-		_aura_cd = maxf(0.0, _aura_cd - delta)
-	if _tick_cd > 0.0:
-		_tick_cd = maxf(0.0, _tick_cd - delta)
+	if world.is_server:
+		if _aura_time > 0.0:
+			_aura_time = maxf(0.0, _aura_time - delta)
+		if _aura_cd > 0.0:
+			_aura_cd = maxf(0.0, _aura_cd - delta)
+		if _tick_cd > 0.0:
+			_tick_cd = maxf(0.0, _tick_cd - delta)
 
 	var active := aura_active()
 	if _aura_disc != null:

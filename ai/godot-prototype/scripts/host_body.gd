@@ -43,6 +43,10 @@ func setup(p_world: World) -> void:
 func _ready() -> void:
 	_build_visual()
 
+## The current holder's Body Role modifier, or 1.0 when nobody holds the body.
+func _mod(key: String) -> float:
+	return controller.body_mod(key) if controller != null else 1.0
+
 func dodge_ready() -> bool:
 	return _dodge_cd <= 0.0 and not _dodge_active
 
@@ -53,6 +57,10 @@ func invulnerable() -> bool:
 	return _iframes > 0.0
 
 func _physics_process(delta: float) -> void:
+	# Clients take the body's position from the snapshot instead.
+	if not world.is_server:
+		_update_visual(delta)
+		return
 	if world.winner != null or controller == null:
 		return
 
@@ -77,10 +85,11 @@ func _physics_process(delta: float) -> void:
 		_roll_time -= scaled
 
 	# --- Movement ------------------------------------------------------------
+	var move_mod := controller.body_mod("move")
 	if _roll_time > 0.0:
-		velocity = _roll_dir * Tuning.ROLL_SPEED
+		velocity = _roll_dir * (Tuning.ROLL_SPEED * move_mod)
 	else:
-		velocity = input.move_vector() * Tuning.BODY_SPEED
+		velocity = input.move_vector() * (Tuning.BODY_SPEED * move_mod)
 
 	# move_and_slide works in real delta, so fold the time scale into velocity.
 	var ts := world.time_scale_at(global_position)
@@ -95,7 +104,7 @@ func _physics_process(delta: float) -> void:
 func _start_dodge(dir: Vector3) -> void:
 	_dodge_active = true
 	_dodge_blocked = false
-	_iframes = Tuning.DODGE_IFRAMES
+	_iframes = Tuning.DODGE_IFRAMES * _mod("dodge_iframes")
 	# A directional input turns the dodge into a roll.
 	if dir.length_squared() > 0.01:
 		_roll_dir = World.flat(dir).normalized()
@@ -105,7 +114,8 @@ func _end_dodge() -> void:
 	_dodge_active = false
 	_iframes = 0.0
 	# Reading the telegraph correctly keeps you in the fight; panicking does not.
-	_dodge_cd = Tuning.DODGE_CD_BLOCKED if _dodge_blocked else Tuning.DODGE_CD_MISSED
+	_dodge_cd = (Tuning.DODGE_CD_BLOCKED if _dodge_blocked else Tuning.DODGE_CD_MISSED) \
+		* _mod("dodge_cd")
 
 ## Anything that hurts the body comes through here.
 ## `from` is the ghost who gets credit in the succession race.

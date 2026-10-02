@@ -6,6 +6,13 @@ status: derived
 
 # Ghost Role Catalog
 
+> [!success] Selectable, as balance knobs
+> All four are pickable in the lobby and locked for the match, applied as numeric
+> modifiers (speed, regen, possession range, damage, dust) because this catalog
+> gives no numbers. The abilities described below are **not** implemented. The
+> Banshee is flagged `(!)` in the lobby as the placeholder it is.
+> See [[Implementation Status]].
+
 Ghost Roles give each player a distinct playstyle while hunting the body. Every role
 follows the same shape: a **Primary** ability on a plain cooldown, a **Secondary**
 that costs [[Sanity System|Sanity]] *and* a cooldown, and a set of passives.

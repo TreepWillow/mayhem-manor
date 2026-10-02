@@ -6,6 +6,13 @@ status: derived
 
 # Game Mode Catalog
 
+> [!success] Two modes built
+> **Classic** (as "Memory Fragments") and a body-time scoring mode shipped in the
+> lobby as "King of the Hill".
+> ⚠️ That second one is this catalog's **Timed** scoring, not its King Of The Hill —
+> the *without being hit* rule and the damaging trail are not built. See
+> [[Implementation Status]].
+
 Six modes appear across the documents. They vary the *win condition*, not the core
 [[Core Gameplay Loop|loop]] — except Ghost Hunt, which changes the game entirely.
 

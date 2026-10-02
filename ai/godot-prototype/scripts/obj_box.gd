@@ -49,10 +49,22 @@ func primary(aim: Vector3) -> void:
 	_t = Tuning.BOX_WINDUP
 	_hit_this_swing = false
 
+func net_state() -> Array:
+	return [int(_state), _t, atan2(_dir.x, _dir.z), _cd]
+
+func apply_net(s: Array) -> void:
+	_state = s[0] as S
+	_t = s[1]
+	_dir = Vector3(sin(s[2]), 0.0, cos(s[2]))
+	_cd = s[3]
+
 func _process(delta: float) -> void:
 	var d := delta * world.time_scale_at(global_position)
-	if _cd > 0.0:
-		_cd = maxf(0.0, _cd - d)
+	if world.is_server:
+		if _cd > 0.0:
+			_cd = maxf(0.0, _cd - d)
+	else:
+		d = 0.0          # a client advances nothing; it is told where it is
 
 	match _state:
 		S.WINDUP:

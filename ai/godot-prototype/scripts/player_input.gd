@@ -11,7 +11,7 @@ extends RefCounted
 ## straight through -- screen-right is +X, screen-down is +Z -- because the
 ## camera is oriented to preserve exactly that.
 
-enum Device { KEYBOARD_WASD = -1, KEYBOARD_ARROWS = -2 }
+enum Device { KEYBOARD_WASD = -1, KEYBOARD_ARROWS = -2, NETWORK = -3 }
 
 const A_CONFIRM := 0   # Dodge (as body) / Possess (as ghost)
 const A_PRIMARY := 1
@@ -22,6 +22,13 @@ const A_COUNT := 4
 var device: int
 var label: String
 
+## NETWORK only: the latest intent received from the peer that drives this
+## player. Edge detection still happens here on the host, from the button mask,
+## so a dropped packet costs a frame of input rather than a stuck button.
+var net_move := Vector3.ZERO
+var net_aim := Vector3.RIGHT
+var net_buttons := 0
+
 var _held := [false, false, false, false]
 var _prev := [false, false, false, false]
 var _facing := Vector3.RIGHT
@@ -31,12 +38,16 @@ func _init(p_device: int) -> void:
 	match device:
 		Device.KEYBOARD_WASD: label = "WASD + Mouse"
 		Device.KEYBOARD_ARROWS: label = "Arrows + .  /  ,  /  M"
+		Device.NETWORK: label = "Remote"
 		_: label = "Gamepad %d" % device
 
 func poll() -> void:
 	for i in A_COUNT:
 		_prev[i] = _held[i]
 	match device:
+		Device.NETWORK:
+			for i in A_COUNT:
+				_held[i] = (net_buttons & (1 << i)) != 0
 		Device.KEYBOARD_WASD:
 			_held[A_CONFIRM] = Input.is_key_pressed(KEY_SPACE)
 			_held[A_PRIMARY] = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
@@ -68,6 +79,8 @@ func facing() -> Vector3:
 
 ## Movement intent on the floor plane. Screen-down is +Z.
 func move_vector() -> Vector3:
+	if device == Device.NETWORK:
+		return net_move
 	var v := Vector2.ZERO
 	match device:
 		Device.KEYBOARD_WASD:
@@ -91,6 +104,8 @@ func move_vector() -> Vector3:
 ## The mouse case raycasts through the camera onto the floor plane rather than
 ## reading a 2D cursor position, so it stays correct at any CAM_TILT_DEG.
 func aim_dir(origin: Vector3, cam: Camera3D) -> Vector3:
+	if device == Device.NETWORK:
+		return net_aim
 	match device:
 		Device.KEYBOARD_WASD:
 			var hit: Variant = _mouse_on_floor(cam)
@@ -108,6 +123,14 @@ func aim_dir(origin: Vector3, cam: Camera3D) -> Vector3:
 				return _facing
 			stick = stick.normalized()
 			return Vector3(stick.x, 0.0, stick.y)
+
+## This device's held buttons as a bitmask, for sending to the host.
+func buttons_mask() -> int:
+	var m := 0
+	for i in A_COUNT:
+		if _held[i]:
+			m |= 1 << i
+	return m
 
 ## Where the cursor is pointing on the floor, or null if it misses (which it
 ## can, since the camera is a perspective one).

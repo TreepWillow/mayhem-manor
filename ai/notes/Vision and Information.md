@@ -6,6 +6,14 @@ status: derived
 
 # Vision and Information
 
+> [!success] Built — and enforced over the wire
+> Online, the host **never sends** the body's client ghost positions, nor who is
+> inside a haunted object; the body gets the anonymous "something is wrong with
+> this" tell and the dust trail only. This is filtered when the packet is built,
+> not when the frame is drawn, so there is nothing to datamine.
+> **Not built**: ghosts do not see the body's fragment locations, and local
+> shared-screen play has no asymmetry at all. See [[Implementation Status]].
+
 The asymmetry that makes the game work. Ghosts know almost everything; the body
 knows almost nothing and has to infer.
 

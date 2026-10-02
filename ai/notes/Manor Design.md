@@ -6,6 +6,13 @@ status: derived
 
 # Manor Design
 
+> [!success] A floor plan exists
+> Ten areas — Library, Dining Room, Study, Conservatory, the Gallery, Kitchen,
+> Scullery, Entrance Hall, Drawing Room, Billiard Room — built to the rule that a
+> trap only threatens the body if the body must walk past it. Walls, doors and
+> destructible blocking all work; **mirrors and painting portals do not exist**.
+> See [[Implementation Status]].
+
 ## Structure
 
 The manor is **one connected floor** containing:

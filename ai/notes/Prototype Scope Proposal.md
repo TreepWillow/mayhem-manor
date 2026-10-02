@@ -10,10 +10,15 @@ status: analysis
 > A suggestion, not a plan of record. The official list is in
 > [[Development Roadmap]].
 
-> [!success] Built
+> [!success] Built, and since exceeded
 > This cut was implemented as `ai/godot-prototype/` — a standalone, playable Godot 4
-> project with a headless self-test asserting the rules below. See
-> [[Technical Design]].
+> project with a headless self-test asserting the rules below.
+>
+> The build has since grown past this proposal: it is 3D top-down, has a ten-room
+> manor, menus, **online multiplayer with a lobby**, all nine roles as balance
+> knobs, and memory fragments as a second game mode. The "deliberately not built"
+> list further down is therefore **out of date** — read
+> **[[Implementation Status]]** for what actually exists.
 
 ## The one question a prototype should answer
 

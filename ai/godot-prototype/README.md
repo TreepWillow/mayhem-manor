@@ -29,6 +29,17 @@ godot --headless --path ai/godot-prototype --import          # first run only
 godot --headless --path ai/godot-prototype scenes/selftest.tscn
 ```
 
+And the networking smoke test, which needs two processes — host first:
+
+```bash
+NET_ROLE=host   godot --headless --path ai/godot-prototype scenes/nettest.tscn &
+NET_ROLE=client godot --headless --path ai/godot-prototype scenes/nettest.tscn
+```
+
+It stands up a real two-peer match over ENet and asserts from both sides — that the
+lobby replicates, that a client's input drives its player on the host, and above all
+what the body's client is *not* told.
+
 `.godot/` is gitignored, so on a fresh checkout the global class cache does not
 exist yet and `--headless` will not build one by itself — every `class_name` comes
 back "not declared" and the test hangs instead of failing. The `--import` pass
@@ -121,6 +132,80 @@ Those eight values are `static var` in `tuning.gd`; everything else stays `const
 The headless self-test sets `Settings.ignore_saved` before it builds a World, so it
 always asserts against the design defaults and never against whatever you last left
 in the menu.
+
+## Online
+
+**Main menu → Play online → Host a lobby**, and tell the others the address the
+lobby shows. They pick **Join** and type it in. Up to 8 players, one per machine.
+
+### How it is wired
+
+The host is authoritative and also plays. Clients simulate nothing: they send input
+up and draw the snapshots that come back at 20 Hz.
+
+That is not an arbitrary choice. `ai/notes/Vision and Information.md` requires the
+body to see no ghosts, and `ai/notes/Technical Design.md` names the failure mode:
+the server "must not send ghost positions to the body's client at all (or they can be
+datamined)". So the filtering happens when the packet is built, not when the frame is
+drawn:
+
+| | sent to a ghost's client | sent to the body's client |
+| --- | --- | --- |
+| Ghost positions | yes | **no** |
+| Who is inside a haunted object | yes | **no** — only *that* something is |
+| Dust from running ghosts | yes | yes — it is the body's only read |
+| Sanity, damage race, standings | yes | yes — the HUD needs them by design |
+
+Clients are not trusted with secrets they are supposed to be hunting for, so there is
+nothing in a client's memory to datamine. The same rule covers memory fragments: each
+player's set is sent only to that player.
+
+### The lobby
+
+Per `ai/notes/Lobby and Match Settings.md`:
+
+- **Both roles, locked for the match.** Everyone picks a Body Role and a Ghost Role.
+  They persist across every possession and duplicates are allowed. Everyone can see
+  everyone's pair, which is the point — you are committing to one hunting style and
+  one survival style where opponents can plan against both.
+- **Who starts with the body**, or Random.
+- **Game mode** and, for Fragments, how many each. The slider stops at the manor's
+  room count, because fragments are placed one per room; the note asks for that
+  ceiling to be surfaced rather than silently clamped, so the lobby says it out loud.
+
+### Game modes
+
+- **King of the Hill** — hold the body for a cumulative 60 seconds. This is what the
+  prototype has always scored. Note it is the *Timed*/"longest time with body"
+  scoring from `Game Mode Catalog.md`, not that catalog's King Of The Hill, which
+  additionally requires surviving **without being hit** and lays a damaging trail
+  behind the body. That variant is not built.
+- **Memory Fragments** — the catalog's *Classic*. Each player gets their own set,
+  placed one per room, visible only to them, collectable only while holding the body,
+  and permanent: ejection takes nothing back. Collect the set and the front door in
+  the Entrance Hall ends the match on touch.
+
+### Roles
+
+Four ghost roles and five body roles, from the catalogs. The notes say what each role
+is *for* but give no numbers, so every modifier is a **GUESS** and deliberately small
+— a role should colour how you play, and nothing is tuned enough yet for one to
+decide a match. Two carry known holes from the catalogs and are marked `(!)` in the
+lobby: the **Banshee** is written as a placeholder, and the **Paranormal
+Investigator** has no miss penalty defined.
+
+### Going through Steam
+
+`Net.make_peer()` in `scripts/net.gd` is the only thing that changes. GodotSteam's
+`SteamMultiplayerPeer` implements the same `MultiplayerPeer` interface the high-level
+RPCs sit on, so hosting becomes `peer.create_host(0)` alongside `Steam.createLobby`,
+and joining becomes `peer.create_client(host_steam_id, 0)` driven by the lobby id that
+arrives through Steam's join-game callback. Everything above that line is untouched.
+
+What it needs that this project does not have: the GodotSteam GDExtension built
+against this Godot version, a `steam_appid.txt` (480, Spacewar, for development), the
+Steam client running, and two Steam accounts to actually exercise an invite. It was
+left out rather than written blind against an API that could not be run here.
 
 ## What a match is
 
@@ -233,7 +318,10 @@ Per the scope proposal, not oversights:
 - **Body and Ghost roles.** Roles are balance knobs on a loop that has to be fun
   first. Tuning the Little Girl's stealth uptime is meaningless before you know how
   long an average possession lasts.
-- **Memory fragments and the escape.** Replaced by the body-time score.
+- **Memory fragments and the escape.** Built after all, because the lobby offers
+  the mode -- but only the Classic rules: one set each, one per room, owner-only,
+  permanent, front door on touch. Ghosts watching the body do not see the body's
+  fragments, and there are no hidden-fragment or team variants.
 - **Catch-up regen.** Implemented but **off** (`Tuning.CATCHUP_ENABLED`). It fixes a
   lockout problem you cannot observe at 2–4 players; ship flat 1/sec, watch for
   lockout, then switch it on.
@@ -243,11 +331,16 @@ Per the scope proposal, not oversights:
 
 ## Known limitations
 
-**Shared screen destroys the information asymmetry.** This is the big one. The whole
-design rests on ghosts seeing everything while the body infers from dust and object
-tells — and on one monitor, the body's player can see every ghost. The prototype can
-tell you whether the *rotation and economy* feel good. It cannot tell you whether the
-hunt feels good. That needs the networked build.
+**Shared screen destroys the information asymmetry — so play online instead.** The
+whole design rests on ghosts seeing everything while the body infers from dust and
+object tells, and on one monitor the body's player can see every ghost. Local play
+can still only tell you whether the *rotation and economy* feel good. **Play online**
+and the asymmetry is real: the host never sends ghost positions to whoever is holding
+the body. See **Online**, below.
+
+**Steam friend invites are not wired up.** Hosting and joining work over the network
+today by address; invites need the GodotSteam extension, which is not in this
+project. The seam is one function — see **Going through Steam**.
 
 **Ghost aim for P2** is movement facing, not a real aim axis.
 
@@ -286,6 +379,9 @@ A few worth poking first:
 ```
 scripts/
   tuning.gd          every tunable number, GDD vs GUESS, plus the unit scale
+  net.gd             autoload: transport, lobby state, snapshots, the Steam seam
+  roles.gd           the Body and Ghost role catalogs and their modifiers
+  lobby_menu.gd      the lobby: roles, first body, mode, readiness
   settings.gd        the knob table, defaults capture, load/save
   settings_panel.gd  the Settings screen, shared by both menus
   main_menu.gd       Play / Settings / Quit; loads settings on boot
@@ -304,8 +400,10 @@ scripts/
   selftest.gd        headless assertions against the design rules
 scenes/
   menu.tscn          the main menu -- the boot scene
+  lobby.tscn         the online lobby
   main.tscn          the game
-  selftest.tscn      the test
+  selftest.tscn      the rules test
+  nettest.tscn       the two-process networking test
 ```
 
 The HUD is the one thing the move to 3D did not touch: it was already a `CanvasLayer`

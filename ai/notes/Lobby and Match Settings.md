@@ -6,6 +6,13 @@ status: derived
 
 # Lobby and Match Settings
 
+> [!success] Built
+> Role selection, who starts with the body, game mode and the fragment count are
+> all live in the online lobby, replicated to every peer. The fragment slider stops
+> at the manor's room count and **says so in words**, as this note asks.
+> Difficulty **presets** and player-count scaling are not built. See
+> [[Implementation Status]].
+
 Everything configured before the match starts. The lobby is where roles are locked
 and where the game's difficulty is tuned by the players themselves.
 

@@ -70,14 +70,26 @@ func secondary(_aim: Vector3) -> void:
 		return
 	_fall_over()
 
+func net_state() -> Array:
+	return [fallen, books, _break_hits, _windup]
+
+func apply_net(s: Array) -> void:
+	books = s[1]
+	_break_hits = s[2]
+	_windup = s[3]
+	if s[0] and not fallen:
+		fallen = true
+		_show_fallen()
+
 func _process(delta: float) -> void:
 	var d := delta * world.time_scale_at(global_position)
-	if _cd > 0.0:
-		_cd = maxf(0.0, _cd - d)
-	if _windup > 0.0:
-		_windup -= d
-		if _windup <= 0.0:
-			_throw()
+	if world.is_server:
+		if _cd > 0.0:
+			_cd = maxf(0.0, _cd - d)
+		if _windup > 0.0:
+			_windup -= d
+			if _windup <= 0.0:
+				_throw()
 
 	if not fallen:
 		var col := SHELF_COLOR
@@ -99,6 +111,7 @@ func _throw() -> void:
 	book.setup(world, global_position + _pending_aim * (radius + 0.25),
 		_pending_aim, occupant)
 	world.add_child(book)
+	world.register_book(book)
 
 func _fall_over() -> void:
 	fallen = true
@@ -108,7 +121,11 @@ func _fall_over() -> void:
 	# The ghost is evicted -- a fallen shelf is furniture, not a weapon.
 	if occupant != null:
 		occupant.release_object()
+	_show_fallen()
 
+## The visual and physical half of toppling, with none of the consequences --
+## what a client does when a snapshot says this shelf has gone over.
+func _show_fallen() -> void:
 	if _standing != null:
 		_standing.visible = false
 	if _solid != null:

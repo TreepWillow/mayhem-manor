@@ -16,7 +16,8 @@ Keeping AI output separate from hand-authored work means:
 | Path | What it is |
 | --- | --- |
 | `notes/` | An Obsidian-compatible note set derived from `obsidian-vault/` and the GDD in `README.md`, plus the design decisions recorded in `notes/Resolved Questions.md` |
-| `godot-prototype/` | A standalone, playable Godot 4 project: the body/ghost rotation and the Sanity economy, and nothing else. Has its own README. |
+| `notes/Implementation Status.md` | **Start here to continue the project.** What actually exists in code, how to run it, what is verified, and where the build knowingly differs from the design notes. |
+| `godot-prototype/` | A standalone, playable Godot 4 project. 3D top-down, a ten-room manor, online multiplayer with a lobby, roles, two game modes. Has its own README. |
 
 ## `notes/` — how to use it
 
@@ -24,7 +25,7 @@ These notes **restructure and consolidate** the existing design; they do not inv
 new design decisions. Each note declares its `source` in frontmatter so any claim can
 be traced back to the file it came from.
 
-Three kinds of content are kept strictly separate:
+Four kinds of content are kept strictly separate:
 
 - **Derived notes** (`status: derived`) — faithful reorganization of what is already written.
 - **Analysis notes** (`status: analysis`) — observations, open questions, and concerns.
@@ -32,6 +33,10 @@ Three kinds of content are kept strictly separate:
 - **Decision notes** (`status: derived`, tagged `decisions`) — design calls made by the
   designer in answer to the open questions. `Resolved Questions.md` keeps each answer
   **verbatim** and links to the notes that carry it.
+- **Record notes** (`status: record`) — a factual account of what the *code* does, not
+  of what is designed. Only `Implementation Status.md` is one. It describes the build
+  and goes stale the moment the build changes, so it is the one note to re-read (and
+  update) first in a new session.
 
 Where the source documents disagree with each other, the conflict is recorded in
 `Source Conflicts.md` rather than silently resolved.
@@ -51,12 +56,19 @@ hand-authored project was touched.
 
 ```bash
 godot --path ai/godot-prototype                                  # play it
+godot --headless --path ai/godot-prototype --import              # FIRST RUN ONLY
 godot --headless --path ai/godot-prototype scenes/selftest.tscn  # assert the rules
 ```
 
-It implements the cut described in `notes/Prototype Scope Proposal.md` and no more.
-Every tunable number lives in `scripts/tuning.gd`, tagged `GDD` where the design
-notes specify it and `GUESS` where nothing did.
+On a fresh checkout the `--import` pass is **required**: `.godot/` is gitignored, so
+the class cache does not exist yet and the headless self-test will hang rather than
+fail. Opening the project in the editor once does the same job.
+
+It began as the cut described in `notes/Prototype Scope Proposal.md` and has since
+grown past it — see `notes/Implementation Status.md` for the current account. Every
+tunable number lives in `scripts/tuning.gd`, tagged `GDD` where the design notes
+specify it and `GUESS` where nothing did; nine of them are adjustable from the
+in-game settings menu while a match runs.
 
 ### Opening in Obsidian
 
@@ -73,3 +85,6 @@ keeping into `obsidian-vault/` first.
 > **This now includes real design decisions.** `notes/Resolved Questions.md` holds
 > answers that exist nowhere else in the repo. Regenerating before promoting them into
 > `obsidian-vault/` would destroy them.
+>
+> `notes/Implementation Status.md` is likewise not derivable from the design docs —
+> it is read out of the code, and regenerating the note set would lose it.

@@ -98,15 +98,19 @@ func _draw_hud() -> void:
 			Player.State.POSSESSING:
 				state_txt = "in %s" % (p.possessed.display_name if p.possessed else "?")
 		var regen := "" if p.state == Player.State.BODY else "  +%.0f/s" % p.regen_rate()
-		var line := "%s  %-10s  sanity %3d%s   body %4.1fs / %ds" % [
-			p.label(), state_txt, int(ceilf(p.sanity)), regen,
-			p.body_time, int(Tuning.WIN_BODY_SECONDS)]
+		var progress := "body %4.1fs / %ds" % [p.body_time, int(Tuning.WIN_BODY_SECONDS)]
+		if world.mode() == "fragments":
+			progress = "memories %d / %d" % [p.fragments_held, world.fragment_target]
+		var line := "%s  %-10s  sanity %3d%s   %s" % [
+			p.label(), state_txt, int(ceilf(p.sanity)), regen, progress]
 		c.draw_rect(Rect2(18, py - 11, 10, 10), p.color)
 		c.draw_string(font, Vector2(34, py), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13,
 			Color(1, 1, 1, 0.85))
 		# Body-time progress toward the win.
 		var pw := 150.0
 		var pf: float = clampf(p.body_time / Tuning.WIN_BODY_SECONDS, 0.0, 1.0)
+		if world.mode() == "fragments":
+			pf = clampf(float(p.fragments_held) / maxf(world.fragment_target, 1.0), 0.0, 1.0)
 		c.draw_rect(Rect2(420, py - 10, pw, 9), Color(0.12, 0.12, 0.15))
 		c.draw_rect(Rect2(420, py - 10, pw * pf, 9), p.color)
 		py += 22.0
@@ -135,5 +139,7 @@ func _draw_hud() -> void:
 		c.draw_string(font, Vector2(0, c.size.y / 2.0 - 10.0), msg,
 			HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 44, world.winner.color)
 		c.draw_string(font, Vector2(0, c.size.y / 2.0 + 30.0),
-			"held the body for %ds  --  press R to restart" % int(Tuning.WIN_BODY_SECONDS),
+			("escaped through the front door" if world.mode() == "fragments"
+			else "held the body for %ds" % int(Tuning.WIN_BODY_SECONDS))
+			+ "  --  press R to restart",
 			HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 16, Color(1, 1, 1, 0.8))
