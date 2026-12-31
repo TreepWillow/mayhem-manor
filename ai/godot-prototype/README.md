@@ -53,8 +53,14 @@ above fixes it; opening the project in the editor once does the same thing.
 
 It stands up a real 4-player match and asserts the design rules directly —
 succession order, the Sanity refund on ejection, carry-in, contact-range
-possession, dodge cooldown asymmetry, the Clock's time scaling. 60 checks.
+possession, dodge cooldown asymmetry, the Clock's time scaling. 61 checks.
 Run it after changing anything in `scripts/`.
+
+Every floor plan, and what every possessable does (78 checks):
+
+```bash
+godot --headless --path ai/godot-prototype scenes/maptest.tscn
+```
 
 ---
 
@@ -95,7 +101,8 @@ prototype was 2D, and the design rules port over without reinterpretation.
 
 **Third person** whenever the screen belongs to one player (solo, online). The camera
 sits behind your ghost, your body, or the furniture you are in. As the body it stops at
-walls; as a ghost it passes through them and cuts away whatever is in between.
+walls; as a ghost it passes through them, the outside ones included, and cuts away
+whatever is in between.
 
 **Seeing through walls.** Anyone a player is entitled to see anywhere in the house
 glows through walls in their colour: for a ghost, that is the body and every other
@@ -117,7 +124,7 @@ nearby is haunted, never by whom.
 To measure instead of play:
 
 ```bash
-SIM_MATCHES=4 SIM_BOTS=4 SIM_SKILL=1 SIM_MODE=koth \
+SIM_MATCHES=4 SIM_BOTS=4 SIM_SKILL=1 SIM_MODE=koth SIM_MAP=cellars \
   godot --headless --fixed-fps 60 --path ai/godot-prototype scenes/botsim.tscn
 ```
 
@@ -205,8 +212,8 @@ Per `ai/notes/Lobby and Match Settings.md`:
   everyone's pair, which is the point — you are committing to one hunting style and
   one survival style where opponents can plan against both.
 - **Who starts with the body**, or Random.
-- **Game mode** and, for Fragments, how many each. The slider stops at the manor's
-  room count, because fragments are placed one per room; the note asks for that
+- **Game mode** and, for Fragments, how many each. The slider stops at the chosen
+  house's room count, because fragments are placed one per room; the note asks for that
   ceiling to be surfaced rather than silently clamped, so the lobby says it out loud.
 
 ### Game modes
@@ -218,8 +225,8 @@ Per `ai/notes/Lobby and Match Settings.md`:
   behind the body. That variant is not built.
 - **Memory Fragments** — the catalog's *Classic*. Each player gets their own set,
   placed one per room, visible only to them, collectable only while holding the body,
-  and permanent: ejection takes nothing back. Collect the set and the front door in
-  the Entrance Hall ends the match on touch.
+  and permanent: ejection takes nothing back. Collect the set and the front door
+  ends the match on touch.
 
 ### Roles
 
@@ -276,9 +283,28 @@ directly.
 | Dodge | 0.5s i-frames; 1s cooldown on a block, 5s on a miss; directional = roll |
 | Possession | Contact range, first-come, one object per ghost, no displacement |
 | Dust particles | Emitted when running, not walking |
-| 4 object types, 23 instances | One per design verb, below; placed per **The manor** |
+| 3 maps | The Old Manor, the Nursery Wing, the Cellars |
+| 16 object types | 36 to 48 of them per map; see **The objects** |
 
-## The manor
+## The maps
+
+Pick one under **House** in the bot match card or the online lobby. A shared-screen
+match uses whichever was last picked for bots.
+
+| | Areas | What it is like |
+| --- | --- | --- |
+| **The Old Manor** | 10 | One long gallery with the whole house hanging off it |
+| **The Nursery Wing** | 11 | Two long passages with rooms strung between them, and seven dolls |
+| **The Cellars** | 13 | A ring of stone tunnels round a wine vault, and eight barrels |
+
+They are data, in [`scripts/maps.gd`](scripts/maps.gd): rooms, walls with doorway gaps,
+solid furniture, possessables, doors, starting spots and the front door. To add one, add
+an entry there and its name to `ORDER`, give each room a look in `Manor.THEME`, and run
+`scenes/maptest.tscn`, which finds sealed rooms, empty rooms, blocked doorways, things
+stuck in walls and unpaired mirrors. Windows, pictures, lamps and rugs are placed
+automatically unless the plan says otherwise.
+
+## The Old Manor
 
 A floor plan, not an arena. The layout rule falls out of what the objects can do:
 a trap only threatens the body if the body has to walk past it, so the manor is
@@ -331,7 +357,11 @@ accident, or a squeeze the body cannot actually fit through.
 
 ### The objects
 
-Each was chosen to test a different verb rather than to fill a catalog.
+Everything in `ai/notes/Object Catalog.md`. Cooldowns, durations and use counts are the
+designer's; **damage, speed and range are not written down anywhere, so all of those are
+GUESS** in `tuning.gd`.
+
+The first four were chosen to test a different verb each:
 
 - **Box** — lunge toward the cursor. Tests telegraph reading: it visibly winds up
   and pulls back before committing, because the design's stated goal is
@@ -344,6 +374,27 @@ Each was chosen to test a different verb rather than to fill a catalog.
 - **Clock** — an aura that slows **everything** inside it, including other ghosts'
   projectiles. This is the deliberate technical risk: region-based time scaling
   constrains how projectiles can be built, and it was cheaper to find that out now.
+
+The rest of the catalog:
+
+| | Left click | Right click |
+| --- | --- | --- |
+| **Doll** | Walk for 3 s | Knife slash |
+| **Chair** | Lunge: quicker, shorter and softer than the Trunk | |
+| **Barrel** | Roll until it hits a wall or the body, and stay there | |
+| **Rug** | Unroll, or roll back up; both hit | |
+| **Dresser** | Throw a shirt | Topple, once |
+| **Dishes** | Float for 2 s, then a volley. Two volleys and it is gone | |
+| **Window** | A cone of glass. One use | |
+| **Candle** | Walk for 5 s, then melt | Breathe fire, then melt |
+| **Painting** | Walk for 3 s; left standing it blocks the way until broken | A 3 s portal out of another painting |
+| **Lamp** | The body can barely see for 3 s | |
+| **Piano** | A ring that runs outward and can be rolled through | |
+| **Mirror** | Nothing to press: it sends the body to the wrong mirror while you are in it | |
+
+**Mirrors** are the body's fast travel: walk into one and come out of its partner of the
+same colour. Both sides see the pairs on the corner map. Haunted glass turns a sickly
+green, which only somebody looking at it will notice.
 
 ---
 
@@ -359,7 +410,7 @@ Per the scope proposal, not oversights:
 - **Catch-up regen.** Implemented but **off** (`Tuning.CATCHUP_ENABLED`). It fixes a
   lockout problem you cannot observe at 2–4 players; ship flat 1/sec, watch for
   lockout, then switch it on.
-- **Haunting**, the other 14 objects, the other four game modes.
+- **Haunting** and the other four game modes.
 
 ---
 

@@ -17,8 +17,8 @@ Current state: `scenes/main.tscn` (a placeholder Play/Quit menu) and `scenes/map
 > `ai/godot-prototype/` is a standalone Godot 4 project implementing the cut in
 > [[Prototype Scope Proposal]] — the [[Sanity System|Sanity]] cycle,
 > [[Body Possession System|succession]], the damage-race HUD,
-> [[Combat and Dodge|dodge]], and four objects. It is local shared-screen and
-> deliberately has no roles, fragments, escape or networking.
+> [[Combat and Dodge|dodge]] and four objects. It has since grown to three maps, all
+> sixteen catalog objects, bots and online play: see [[Implementation Status]].
 >
 > It does **not** share code with the main project, so nothing there is committed to
 > by it. Treat it as a question being answered, not as the start of the codebase.

@@ -16,7 +16,7 @@ status: record
 > stale the moment the code changes.
 
 All of it lives in **`ai/godot-prototype/`** — a standalone Godot 4 project, still
-untouched by and separate from `godot-project/`. 37 scripts, ~8,500 lines.
+untouched by and separate from `godot-project/`. 53 scripts, ~11,700 lines.
 
 ---
 
@@ -25,7 +25,8 @@ untouched by and separate from `godot-project/`. 37 scripts, ~8,500 lines.
 ```bash
 godot --path ai/godot-prototype                                   # play
 godot --headless --path ai/godot-prototype --import               # FIRST RUN ONLY
-godot --headless --path ai/godot-prototype scenes/selftest.tscn   # 60 rule checks
+godot --headless --path ai/godot-prototype scenes/selftest.tscn   # 61 rule checks
+godot --headless --path ai/godot-prototype scenes/maptest.tscn    # 78 checks: every map, every object
 godot --headless --path ai/godot-prototype scenes/viewtest.tscn   # 17 checks on who may see and hear what
 ```
 
@@ -67,9 +68,9 @@ design rules ported without reinterpretation.
   shared screen keeps the overhead view, tilted 24° at 31 m.
 - **Through walls**: ghosts see the body and each other glowing through walls, as
   [[Vision and Information]] has it. The body sees no ghosts, so gets no glow.
-- **Art** is modelled in code with one stylised shader: ten dressed rooms, an outfit
+- **Art** is modelled in code with one stylised shader: 34 dressed rooms over three maps, an outfit
   per Body Role and a shape per Ghost Role. No imported models or textures.
-- **Sound** is synthesised by `tools/make_audio.mjs`: two themes, rain, 30 effects.
+- **Sound** is synthesised by `tools/make_audio.mjs`: two themes, rain, 49 effects.
   The body hears furniture creak when it is possessed, never the ghost itself.
 
 ### Bots
@@ -78,7 +79,26 @@ devices, so every rule applies to them, and as the body they are told only what 
 body may know. `scenes/botsim.tscn` plays them against each other and reports
 possession length, hits and stuck matches.
 
-### The manor — a floor plan, not an arena
+### Maps
+Three, chosen in the solo card or the lobby and described as data in `scripts/maps.gd`:
+**The Old Manor** (10 areas), **The Nursery Wing** (11 areas: two passages with rooms
+strung between them, seven dolls) and **The Cellars** (13 areas: a ring of tunnels round a
+wine vault, eight barrels). The two new ones are AI-designed to the rules in
+[[Manor Design]]; nobody has playtested them.
+
+### Objects
+All 16 in [[Object Catalog]] are built, each used by the bots and synced online.
+Cooldowns, durations and use counts are the catalog's. Damage, speed and range are not
+specified there, so every one of those is a GUESS in `tuning.gd`. Choices the notes leave
+open, decided for the build:
+
+- Walking objects (Doll, Candle, Painting) and the Barrel **stay where they stop**.
+- A Painting blocks the way only once it has been taken off its wall; three shoves break it.
+- Dodging lets the body roll past an open portal, and a teleport cannot repeat for 1.6 s.
+- The Piano's shockwave is a ring that travels, so it can be dodged, and walls stop it.
+- Mirror pairs are shown by colour on the corner map, to the body as well as the ghosts.
+
+### The Old Manor — a floor plan, not an arena
 [[Manor Design]] realised as 10 areas: Library, Dining Room, Study, Conservatory,
 **the Gallery** (the central corridor), Kitchen, Scullery, Entrance Hall, Drawing
 Room, Billiard Room.
@@ -89,7 +109,7 @@ table, billiard table, kitchen island, staircase) so crossing one means hugging 
 wall, and the walls are where the furniture stands. Every room has at least two
 exits, mostly enfilade doors, so chases have somewhere to go.
 
-**23 possessables**: 11 Box, 6 Bookshelf, 2 Clock, 4 Door.
+**36 possessables**, at least one of every type. The Nursery Wing has 43 and the Cellars 48.
 
 Static furniture is a separate, non-possessable category whose **height is
 load-bearing**: books fly at `PROJECTILE_Y`, so a table stops them and becomes
@@ -194,8 +214,8 @@ Two of the six in [[Game Mode Catalog]]:
 ## Not built
 
 - Steam friend invites — see [[#The Steam seam]].
-- The other 14 [[Object Catalog|objects]]; the other 4 [[Game Mode Catalog|modes]].
-- [[Haunted Objects|Haunting]] tiers, the Daylight Timer, mirrors, painting portals.
+- The other 4 [[Game Mode Catalog|modes]].
+- [[Haunted Objects|Haunting]] tiers and the Daylight Timer.
 - Reconnection and host migration. **If the host drops, the match ends.**
 - Catch-up regen is implemented but **off** by default, as the scope proposal asks.
 
