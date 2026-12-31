@@ -57,7 +57,22 @@ var world: Node = null
 ## Why the last connection ended, shown once by the main menu.
 var last_notice := ""
 
+## Development only: pretend the line is a real one. NET_LAG="40,15,2" is 40 ms
+## each way, up to 15 ms more at random, and 2 in 100 lost.
+var _lag := PackedFloat64Array()
+var port := PORT                 # NET_PORT, so that several tests can run at once
+
+func _line_drops() -> bool:
+	if _lag.size() < 3:
+		return false
+	await get_tree().create_timer((_lag[0] + randf() * _lag[1]) / 1000.0, true, false, true).timeout
+	return randf() * 100.0 < _lag[2]
+
 func _ready() -> void:
+	if OS.is_debug_build() and OS.has_environment("NET_PORT"):
+		port = int(OS.get_environment("NET_PORT"))
+	if OS.is_debug_build() and OS.has_environment("NET_LAG"):
+		_lag = OS.get_environment("NET_LAG").split_floats(",")
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
@@ -71,16 +86,16 @@ func _ready() -> void:
 func host_lobby(player_name: String) -> String:
 	leave()
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(PORT, MAX_PLAYERS)
+	var err := peer.create_server(port, MAX_PLAYERS)
 	if err != OK:
-		return "Could not open port %d (error %d)." % [PORT, err]
+		return "Could not open port %d (error %d)." % [port, err]
 	host_with(peer, player_name)
 	return ""
 
 func join_lobby(address: String, player_name: String) -> String:
 	leave()
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_client(address.strip_edges(), PORT)
+	var err := peer.create_client(address.strip_edges(), port)
 	if err != OK:
 		return "Could not dial %s (error %d)." % [address, err]
 	join_with(peer, player_name)
@@ -280,22 +295,28 @@ func _stale(from: int, n: int) -> bool:
 	return false
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _player_input(n: int, move: Vector2, aim: Vector2, buttons: int) -> void:
-	if not is_host or world == null or _stale(multiplayer.get_remote_sender_id(), n):
+func _player_input(n: int, move: Vector2, aim: Vector2, buttons: int, seeing: float) -> void:
+	var from := multiplayer.get_remote_sender_id()
+	if not _lag.is_empty() and await _line_drops():
 		return
-	world.receive_input(multiplayer.get_remote_sender_id(), move, aim, buttons)
+	if not is_host or world == null or _stale(from, n):
+		return
+	world.receive_input(from, move, aim, buttons, n, seeing)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _snapshot(n: int, squashed: PackedByteArray) -> void:
+	if not _lag.is_empty() and await _line_drops():
+		return
 	if world == null or _stale(SERVER_ID, n):
 		return
 	var snap: Variant = bytes_to_var(squashed.decompress_dynamic(1 << 18, FileAccess.COMPRESSION_DEFLATE))
 	if snap is Dictionary and snap.get("m", 0) == config.match:
-		world.apply_snapshot(snap)
+		world.view.arrived(snap)
 
-func send_input(move: Vector2, aim: Vector2, buttons: int) -> void:
+func send_input(move: Vector2, aim: Vector2, buttons: int, seeing: float) -> int:
 	_sent += 1
-	_player_input.rpc_id(SERVER_ID, _sent, move, aim, buttons)
+	_player_input.rpc_id(SERVER_ID, _sent, move, aim, buttons, seeing)
+	return _sent
 
 func send_snapshot(peer: int, snap: Dictionary) -> void:
 	_sent += 1

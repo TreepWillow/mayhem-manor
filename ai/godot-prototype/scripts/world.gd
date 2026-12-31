@@ -42,12 +42,20 @@ var _clocks: Array[ObjClock] = []
 ## and draw what comes back.
 var is_server := true
 
-const SNAPSHOT_HZ := 20.0
+const SNAPSHOT_HZ := 30.0
+const INPUT_HZ := 60.0
+## A guest's: plays the host's snapshots back smoothly, and corrects our own steps.
+var view: NetView = null
+var _input_timer := 0.0
+var _input_held := 0
 var _snapshot_timer := 0.0
 ## Dust dropped since the last snapshot, so clients can be told about it. The
 ## body's client is never sent ghost positions, and dust is the only thing it
 ## is allowed to see instead, so this cannot be left to client-side prediction.
 var pending_dust: Array = []
+## Shades' shadow clones: net id -> ShadowClone.
+var clones := {}
+var _next_clone := 1
 var _dust: Array = []                 # [{node, t}] -- every puff in the manor
 var _by_net_index := {}
 ## Memory Fragments mode. Server-owned: player index -> remaining positions.
@@ -77,6 +85,8 @@ var _frag_markers: Array = []
 func _ready() -> void:
 	Sfx.muted = attract
 	is_server = (not Net.is_online) or Net.is_host
+	if not is_server:
+		view = NetView.new(self)
 	Net.world = self
 	if Net.is_online:
 		Net.left.connect(_on_host_gone)
@@ -197,6 +207,13 @@ func incoming_attacks() -> Array:
 			var a := o.incoming_attack()
 			if not a.is_empty():
 				out.append(a)
+	for c in clones.values():
+		if c.rising > 0.0:
+			out.append({"key": "c%d" % c.net_id, "eta": c.rising, "dir": flat(host_body.global_position - c.position).normalized()})
+	for p in players:
+		if p.power.manifest > 0.0 and flat_dist(p.global_position, host_body.global_position) < Tuning.MANIFEST_RADIUS and p.power.manifest < 1.2:
+			out.append({"key": "m%d/%d" % [p.index, p.power.manifests], "eta": p.power.manifest,
+				"dir": flat(host_body.global_position - p.global_position).normalized()})
 	for b in _books:
 		if not is_instance_valid(b):
 			continue
@@ -229,6 +246,26 @@ func body_route() -> PackedVector3Array:
 			at = next
 	return _route
 
+## A Poltergeist within reach keeps everybody's traps from running down.
+func poltergeist_near(at: Vector3) -> bool:
+	return players.any(func(p): return p.ghost_role_id == "poltergeist" and p.state != Player.State.BODY \
+		and flat_dist(p.global_position, at) <= Tuning.HAUNT_RADIUS)
+
+func spawn_clone(by: Player) -> void:
+	for id in clones.keys():
+		if clones[id].maker == by:          # one each
+			clones[id].vanish()
+			clones.erase(id)
+	_add_clone(_next_clone, by, by.global_position)
+	_next_clone += 1
+
+func _add_clone(id: int, by: Player, at: Vector3) -> ShadowClone:
+	var c := ShadowClone.new()
+	c.setup(self, by, id, at)
+	clones[id] = c
+	add_child(c)
+	return c
+
 func nav_changed() -> void:
 	if nav != null:
 		nav.rebuild()
@@ -253,13 +290,21 @@ func _process(delta: float) -> void:
 				_snapshot_timer = 1.0 / SNAPSHOT_HZ
 				_broadcast()
 		else:
-			_send_local_input()
+			view.play()
+			_send_local_input(delta / Engine.time_scale)
 	warp_cd = maxf(0.0, warp_cd - delta)
 	dim_left = maxf(0.0, dim_left - delta)
 	if not is_server:
 		return
 	if winner == null:
 		elapsed += delta
+		for o in objects.duplicate():
+			if is_instance_valid(o):
+				o.tick_haunt(delta)
+		for id in clones.keys():
+			if not clones[id].step(delta):
+				clones[id].vanish()
+				clones.erase(id)
 		if mode() == "fragments":
 			_tick_fragments()
 		else:
@@ -309,6 +354,10 @@ func _start_first_possession() -> void:
 func _give_body_to(p: Player) -> void:
 	current_body_player = p
 	p.enter_body()
+	# Nobody wants to be ambushed by their own traps.
+	for o in objects:
+		if o.haunter == p and not o.sprung:
+			o.unhaunt()
 	if host_body != null:
 		host_body.controller = p
 	for q in players:
@@ -496,24 +545,38 @@ func local_player() -> Player:
 			return p
 	return null
 
-func _send_local_input() -> void:
+func _send_local_input(delta: float) -> void:
 	var me := local_player()
 	if me == null:
 		return
 	me.input.poll()
 	var mv := me.input.move_vector()
 	var aim := me.input.aim_dir(me.global_position, camera)
-	Net.send_input(Vector2(mv.x, mv.z), Vector2(aim.x, aim.z), me.input.buttons_mask())
+	if me.state == Player.State.GHOST:          # how far matters as well, to a Shade
+		aim = flat(me.input.aim_spot(me.global_position, camera) - me.global_position)
+	# A quick tap between two sends still has to reach the host.
+	_input_held |= me.input.buttons_mask()
+	_input_timer -= delta
+	if _input_timer > 0.002:
+		return
+	_input_timer = maxf(_input_timer + 1.0 / INPUT_HZ, 0.0)
+	view.sent(Net.send_input(Vector2(mv.x, mv.z), Vector2(aim.x, aim.z), _input_held, view.showing()))
+	_input_held = 0
 
 ## Host: stash what a client says it is doing. Edge detection happens on the
 ## host when the input is polled, so a dropped packet costs a frame rather than
 ## sticking a button down.
-func receive_input(peer: int, move: Vector2, aim: Vector2, buttons: int) -> void:
+func receive_input(peer: int, move: Vector2, aim: Vector2, buttons: int, n := 0, seeing := -1.0) -> void:
 	for p in players:
 		if p.peer_id == peer:
 			p.input.net_move = Vector3(move.x, 0.0, move.y)
-			p.input.net_aim = Vector3(aim.x, 0.0, aim.y)
+			if aim.length_squared() > 0.0001:
+				p.input.net_aim = Vector3(aim.x, 0.0, aim.y).normalized()
+			p.input.net_span = aim.length()
 			p.input.net_buttons = buttons
+			p.net_ack = n
+			p.net_ack_at = NetView.now()
+			p.net_behind = clampf((NetView.now() - seeing) / 1000.0, 0.0, 0.3) if seeing > 0.0 else 0.0
 			return
 
 func _broadcast() -> void:
@@ -541,14 +604,14 @@ func _snapshot_for(peer: int) -> Dictionary:
 
 	var ps := []
 	for p in players:
-		var hide := peer_is_body and p.state != Player.State.BODY
+		var hide := peer_is_body and p.state != Player.State.BODY and p.power.manifest <= 0.0
 		var x := NAN
 		var z := NAN
 		if not hide:
 			x = p.global_position.x
 			z = p.global_position.z
 		ps.append([p.index, int(p.state), p.sanity, x, z, p.damage_dealt, p.body_time,
-			p.fragments_held])
+			p.fragments_held, p.power.manifest])
 
 	var os := []
 	for o in objects:
@@ -558,7 +621,10 @@ func _snapshot_for(peer: int) -> Dictionary:
 		if o.occupant != null:
 			# The body is told something is in there, never who.
 			occ = -2 if peer_is_body else o.occupant.index
-		os.append([o.net_index, occ, o.net_state()])
+		var row := [o.net_index, occ, o.net_state()]
+		if o.haunter != null:
+			row.append_array([-1 if peer_is_body else o.haunter.index, o.sprung])
+		os.append(row)
 
 	var ks := []
 	for b in _books:
@@ -569,6 +635,13 @@ func _snapshot_for(peer: int) -> Dictionary:
 	var ds := []
 	for d in pending_dust:
 		ds.append([d.x, d.z])
+
+	# The body is told about a clone only once it has risen to strike.
+	var cs := []
+	for c in clones.values():
+		if not peer_is_body or c.rising > 0.0:
+			cs.append(c.net_state(peer_is_body))
+	var mine := _player_for_peer(peer)
 
 	# A fragment goes to exactly one client: its owner's. Nobody else's packet
 	# ever contains it, so nobody else's client can be made to show it.
@@ -595,9 +668,11 @@ func _snapshot_for(peer: int) -> Dictionary:
 
 	return {
 		"b": [host_body.global_position.x, host_body.global_position.z,
-			body_idx, host_body.invulnerable()],
+			body_idx, host_body.invulnerable(), host_body.dodge_cooldown()],
 		"p": ps, "o": os, "k": ks, "d": ds, "w": win_idx,
 		"f": fs, "ft": fragment_target, "bf": bfs, "dm": dim_left, "m": Net.config.match,
+		"t": NetView.now(), "ack": [mine.net_ack, NetView.now() - mine.net_ack_at] if mine != null else [0, 0.0],
+		"c": cs, "a": mine.power.net_state() if mine != null else [],
 	}
 
 func _player_for_peer(peer: int) -> Player:
@@ -611,23 +686,27 @@ func apply_snapshot(s: Dictionary) -> void:
 		return
 
 	var b: Array = s.b
-	host_body.global_position = Vector3(b[0], 0.0, b[1])
-	host_body.net_safe = b[3]
+	var own := local_player()
 	current_body_player = _player_at(b[2])
 	host_body.controller = current_body_player
+	host_body.apply_net(b)
 
 	for e in s.p:
 		var p := _player_at(e[0])
 		if p == null:
 			continue
+		if p == own and p.state != e[1]:        # not walking ourselves any more, or only now
+			view.forget()
+			p.led_until = NetView.now() + (450.0 if p.state == Player.State.BODY else 0.0)
 		p.state = e[1] as Player.State
 		p.sanity = e[2]
 		p.net_hidden = is_nan(e[3])
-		if not p.net_hidden:
+		if not p.net_hidden and not p.leads_itself():
 			p.global_position = Vector3(e[3], 0.0, e[4])
 		p.damage_dealt = e[5]
 		p.body_time = e[6]
 		p.fragments_held = e[7]
+		p.power.manifest = e[8]
 
 	var seen := {}
 	for e in s.o:
@@ -639,6 +718,9 @@ func apply_snapshot(s: Dictionary) -> void:
 		o.net_anonymous = occ == -2
 		o.occupant = _player_at(occ)
 		o.apply_net(e[2])
+		o.net_armed = e.size() > 3
+		o.haunter = _player_at(e[3]) if o.net_armed else null
+		o.sprung = o.net_armed and e[4]
 	# Anything the host has stopped sending has been destroyed.
 	for idx in _by_net_index.keys():
 		var o = _by_net_index[idx]
@@ -652,6 +734,9 @@ func apply_snapshot(s: Dictionary) -> void:
 		for e in s.get("f", []):
 			mine.append(Vector3(e[0], 0.0, e[1]))
 		fragments[me.index] = mine
+		if not s.a.is_empty():
+			me.power.apply_net(s.a)
+	_apply_clones(s.c)
 	_body_fragments.clear()
 	for e in s.get("bf", []):
 		_body_fragments.append(Vector3(e[0], 0.0, e[1]))
@@ -662,10 +747,47 @@ func apply_snapshot(s: Dictionary) -> void:
 	dim_left = s.get("dm", 0.0)
 	winner = _player_at(s.w)
 
+## Part-way from the snapshot on screen to the next one.
+func blend_snapshots(a: Dictionary, b: Dictionary, f: float) -> void:
+	if not host_body.leads_itself():
+		host_body.global_position = NetView.between(a.b[0], a.b[1], b.b[0], b.b[1], f)
+	for i in mini(a.p.size(), b.p.size()):
+		var p := _player_at(a.p[i][0])
+		if p != null and not is_nan(a.p[i][3]) and not p.leads_itself():
+			p.global_position = NetView.between(a.p[i][3], a.p[i][4], b.p[i][3], b.p[i][4], f)
+	for r in a.o:
+		var o = _by_net_index.get(r[0])
+		if o != null and is_instance_valid(o) and b.rows.has(r[0]):
+			o.blend_net(r[2], b.rows[r[0]][2], f)
+	for e in a.k:
+		var node = _client_books.get(e[0])
+		if node == null or not is_instance_valid(node):
+			continue
+		for q in b.k:
+			if q[0] == e[0]:
+				node.position = NetView.between(e[1], e[2], q[1], q[2], f) + Vector3(0, Tuning.PROJECTILE_Y, 0)
+	for e in a.c:
+		if clones.has(e[0]):
+			for q in b.c:
+				if q[0] == e[0]:
+					clones[e[0]].position = NetView.between(e[1], e[2], q[1], q[2], f)
+
 func _player_at(idx: int) -> Player:
 	if idx < 0 or idx >= players.size():
 		return null
 	return players[idx]
+
+func _apply_clones(list: Array) -> void:
+	var seen := {}
+	for e in list:
+		seen[e[0]] = true
+		if not clones.has(e[0]):
+			_add_clone(e[0], _player_at(e[3]), Vector3(e[1], 0, e[2]))
+		clones[e[0]].apply_net(e)
+	for id in clones.keys():
+		if not seen.has(id):
+			clones[id].vanish()
+			clones.erase(id)
 
 ## Books are drawn from the snapshot rather than simulated, so a client never
 ## disagrees with the host about whether one connected.
@@ -681,7 +803,7 @@ func _apply_books(list: Array) -> void:
 			add_child(node)
 			node.position = Vector3(e[1], Tuning.PROJECTILE_Y, e[2])
 			_client_books[id] = node
-		node.position = node.position.lerp(Vector3(e[1], Tuning.PROJECTILE_Y, e[2]), 0.7)
+		node.position = Vector3(e[1], Tuning.PROJECTILE_Y, e[2])
 	for id in _client_books.keys():
 		if not seen.has(id):
 			var n = _client_books[id]

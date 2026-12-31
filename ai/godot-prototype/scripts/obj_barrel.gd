@@ -88,6 +88,9 @@ func bot_act(bot: BotInput) -> bool:
 func net_state() -> Array:
 	return [position.x, position.z, int(_state), _t, atan2(_dir.x, _dir.z), _cd]
 
+func blend_net(a: Array, b: Array, f: float) -> void:
+	_net_at = NetView.between(a[0], a[1], b[0], b[1], f)
+
 func apply_net(s: Array) -> void:
 	_net_at = Vector3(s[0], 0, s[1])
 	_state = s[2] as S
@@ -107,7 +110,7 @@ func _process(delta: float) -> void:
 		elif _state == S.ROLL:
 			_roll(Tuning.BARREL_SPEED * d)
 	elif _net_at != Vector3.INF:
-		position = _net_at if position.distance_to(_net_at) > 3.0 else position.lerp(_net_at, 1.0 - exp(-18.0 * delta))
+		position = _net_at
 	_animate(delta, World.flat(position - was))
 	update_common(("ready in %.1f" % _cd if _cd > 0.0 else "READY") if occupant_known() else "",
 		1.0 - _t / Tuning.BARREL_WINDUP if _state == S.WINDUP else 0.0)

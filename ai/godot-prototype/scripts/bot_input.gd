@@ -101,6 +101,12 @@ func _deciding() -> bool:
 func _ghost(delta: float) -> void:
 	_forget_body_plans()
 	_left_for -= delta
+	if me.power.manifest > 0.0:              # committed: stay on top of them
+		var chase := World.flat(_body_at(0.3) - me.global_position)
+		_move = chase.normalized() if chase.length() > 0.4 else Vector3.ZERO
+		return
+	if _use_power(delta):
+		return
 	if _deciding() or target == null or not is_instance_valid(target) \
 			or not target.can_possess():
 		target = _pick_target()
@@ -135,6 +141,67 @@ func _ghost(delta: float) -> void:
 		# Running gets there first but leaves dust pointing at the trap, so a
 		# canny ghost walks the last stretch.
 		_want[A_RUN] = _run and gap > 2.0
+
+var _spot := Vector3.ZERO
+var _power_think := randf()
+
+func aim_spot(_origin: Vector3, _cam: Camera3D) -> Vector3:
+	return _spot
+
+## Its Ghost Role's abilities, when there is something to be had from them.
+func _use_power(delta: float) -> bool:
+	_power_think -= delta
+	if _power_think > 0.0:
+		return false
+	_power_think = float(skill.think) * randf_range(1.0, 2.0)
+	var pw := me.power
+	var hb := World.flat_dist(me.global_position, world.host_body.global_position)
+	var flush := me.sanity > 60.0          # it is also the Sanity it would take the body with
+	match me.ghost_role_id:
+		"shade":
+			if pw.ready(1) and flush and hb > Tuning.SHADE_NEAR and randf() < 0.35:
+				_want[A_SECONDARY] = true
+				return true
+			if pw.ready(0) and target != null and is_instance_valid(target) and World.flat_dist(me.global_position, target.global_position) > 5.0:
+				_spot = target.global_position
+				_want[A_PRIMARY] = true
+				return true
+		"poltergeist":
+			var o := pw.haunt_target()
+			if o == null:
+				return false
+			var near := world.objects.filter(func(q): return is_instance_valid(q) and q.can_haunt() and not q is ObjDoor \
+				and World.flat_dist(q.global_position, me.global_position) <= Tuning.HAUNT_RADIUS).size()
+			if pw.ready(1) and flush and near >= 3 and hb < 7.0:
+				_want[A_SECONDARY] = true
+				return true
+			if pw.ready(0) and _usefulness(o, _body_at(1.0)) > 0.15:
+				_want[A_PRIMARY] = true
+				return true
+		"wraith":
+			if pw.ready(1) and flush and hb < 2.5:
+				_want[A_SECONDARY] = true
+				return true
+			if pw.ready(0) and hb > 5.0 and _move != Vector3.ZERO:
+				_want[A_PRIMARY] = true
+	return false
+
+## Work a haunted thing with nobody in it: press what a bot inside would have
+## pressed. True once it has actually done something.
+func operate(o: Possessable, delta: float) -> bool:
+	_want = [false, false, false, false]
+	_move = Vector3.ZERO
+	_work(o, delta)
+	var did := false
+	if _want[A_PRIMARY]:
+		o.primary(_aim)
+		did = true
+	if _want[A_SECONDARY] and is_instance_valid(o):
+		o.secondary(_aim)
+		did = true
+	if is_instance_valid(o) and not o.is_queued_for_deletion():
+		o.steer(_move, delta)
+	return did
 
 ## The mirror that gets a ghost to `o` sooner than drifting straight there, if any.
 func _shortcut(o: Possessable) -> ObjMirror:
@@ -229,6 +296,10 @@ func _haunt(delta: float) -> void:
 	if o == null or not is_instance_valid(o):
 		return
 	target = null
+	_settle(o, _work(o, delta), delta)
+
+## Use the thing we are in, if there is any call to. True while there might be.
+func _work(o: Possessable, delta: float) -> bool:
 	var hb := world.host_body
 	var d := o.dist_to_body()
 	_hold_fire -= delta
@@ -265,8 +336,10 @@ func _haunt(delta: float) -> void:
 			_hold_fire = 0.6
 	else:
 		in_play = o.bot_act(self)
+	return in_play
 
-	# Stay put while the body is coming this way; otherwise go and find it.
+## Stay put while the body is coming this way; otherwise go and find it.
+func _settle(o: Possessable, in_play: bool, delta: float) -> void:
 	if in_play:
 		_useless = 0.0
 	else:
@@ -350,7 +423,7 @@ func _sight() -> float:
 func _threats(here: Vector3) -> Array:
 	var out: Array = []
 	for o in world.objects:
-		if not is_instance_valid(o) or o.occupant == null:
+		if not is_instance_valid(o) or not (o.is_haunted() or o.armed()):
 			continue
 		if World.flat_dist(here, o.global_position) > _sight():
 			continue
@@ -359,6 +432,9 @@ func _threats(here: Vector3) -> Array:
 		elif o is ObjBookshelf: r = 5.0
 		elif o is ObjDoor: r = 1.0
 		out.append({"pos": o.global_position, "radius": r, "cost": 5.0})
+	for p in world.players:                  # one that has let itself be seen
+		if p.power.manifest > 0.0 and World.flat_dist(here, p.global_position) <= _sight():
+			out.append({"pos": p.global_position, "radius": Tuning.MANIFEST_RADIUS + 1.0, "cost": 8.0})
 	for d in world.recent_dust():
 		if World.flat_dist(here, d) <= _sight():
 			out.append({"pos": d, "radius": 1.2, "cost": 2.0})

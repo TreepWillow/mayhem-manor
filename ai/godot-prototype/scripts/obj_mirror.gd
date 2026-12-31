@@ -78,7 +78,7 @@ func _mirrors(partner: bool) -> Array:
 
 ## Where this one leads right now: its partner, or anywhere else while haunted.
 func _exit() -> ObjMirror:
-	var go: Array = _mirrors(occupant == null)
+	var go: Array = _mirrors(occupant == null and not armed())
 	if go.is_empty():
 		go = _mirrors(true)
 	return go.pick_random() if not go.is_empty() else null
@@ -95,6 +95,7 @@ func _process(delta: float) -> void:
 			and _walking_in(body().global_position, body().velocity, 0.5):
 		var to := _exit()
 		if to != null:
+			unhaunt()                  # a haunted one lies to you once
 			world.warp_body(to.global_position + to.out_dir() * 1.25)
 	if world.is_server and world.winner == null:
 		for p in world.players:

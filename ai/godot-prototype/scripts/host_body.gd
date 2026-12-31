@@ -66,8 +66,9 @@ func invulnerable() -> bool:
 	return _iframes > 0.0 or net_safe
 
 func _physics_process(delta: float) -> void:
-	# Clients take the body's position from the snapshot instead.
-	if not world.is_server:
+	# Clients take the body's position from the snapshot instead, unless it is them.
+	if not world.is_server and not leads_itself():
+		velocity = Vector3.ZERO
 		return
 	if world.winner != null or controller == null:
 		velocity = Vector3.ZERO
@@ -106,7 +107,43 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	position.y = 0.0
 
-	_handle_bumps()
+	if world.is_server:
+		_handle_bumps()
+		_late_hits(delta)
+	else:
+		global_position += World.flat(world.view.correction(delta / Engine.time_scale))
+		world.view.moved_to(global_position)
+
+## Client: we are the body, so it moves when we say and the host checks it.
+func leads_itself() -> bool:
+	return not world.is_server and controller != null and controller == world.local_player() \
+		and controller.state == Player.State.BODY and world.winner == null
+
+func apply_net(b: Array) -> void:
+	if not leads_itself():
+		global_position = Vector3(b[0], 0.0, b[1])
+		_dodge_active = false
+		_iframes = 0.0
+		_roll_time = 0.0
+	net_safe = b[3]
+	# Our own guess at a cooldown stands until the host has heard about the dodge.
+	if not _dodge_active and (b[4] > 0.0 or not leads_itself() or _guess_until < NetView.now()):
+		_dodge_cd = b[4]
+
+var _guess_until := 0.0
+
+## Host: hits on a body that is being played from somewhere else, each waiting for
+## as long as that player's screen is behind this one. If they rolled in time on
+## what they could see, they rolled in time.
+var _late := []
+
+func _late_hits(delta: float) -> void:
+	for h in _late.duplicate():
+		h[2] -= delta / Engine.time_scale
+		if h[2] <= 0.0 or h[3] != controller or invulnerable():
+			_late.erase(h)
+			if h[3] == controller:
+				_land(h[0], h[1])
 
 func _start_dodge(dir: Vector3) -> void:
 	_dodge_active = true
@@ -123,17 +160,28 @@ func _end_dodge() -> void:
 	# Reading the telegraph correctly keeps you in the fight; panicking does not.
 	_dodge_cd = (Tuning.DODGE_CD_BLOCKED if _dodge_blocked else Tuning.DODGE_CD_MISSED) \
 		* _mod("dodge_cd")
+	_guess_until = NetView.now() + 400.0
 
 ## Anything that hurts the body comes through here.
 ## `from` is the ghost who gets credit in the succession race.
 func take_damage(amount: float, from: Player) -> void:
 	if controller == null or world.winner != null:
 		return
+	if controller.net_behind > 0.02 and not invulnerable():
+		_late.append([amount, from, controller.net_behind, controller])
+		return
+	_land(amount, from)
+
+func _land(amount: float, from: Player) -> void:
 	if invulnerable():
 		_dodge_blocked = true          # a successful block, not a whiffed dodge
 		world.note_block(from)
+		if from != null and from.ghost_role_id == "wraith":
+			from.power.stung = true
 		blocked_effect()
 		return
+	if from != null:
+		amount = from.power.sharpen(amount)
 	controller.sanity -= amount
 	if from != null and from != controller:
 		from.damage_dealt += amount
@@ -181,7 +229,7 @@ func _build_visual() -> void:
 	add_child(_tag)
 	_shown = position
 
-## Where to draw the body: between snapshots online, exactly where it is otherwise.
+## Where to draw the body, on every frame rather than every physics step.
 func smooth_position() -> Vector3:
 	return _shown
 
@@ -201,16 +249,14 @@ func _process(delta: float) -> void:
 	if _model == null or world == null:
 		return
 	var was := _shown
-	if world.is_server:
+	if world.is_server or leads_itself():
 		# Between physics ticks, so a fast display does not show 60 Hz steps.
 		_shown = global_position + velocity * Engine.get_physics_interpolation_fraction() \
 			* get_physics_process_delta_time()
 		if world.winner != null:
 			_shown = global_position
-	elif _shown.distance_to(global_position) > 3.0:
-		_shown = global_position
 	else:
-		_shown = _shown.lerp(global_position, 1.0 - exp(-16.0 * delta))
+		_shown = global_position          # smooth already: see NetView
 	var step := World.flat(_shown - was)
 	if step.length() > 2.5 and was != Vector3.ZERO:        # through a mirror or a painting
 		for at in [was, _shown]:

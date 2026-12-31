@@ -130,7 +130,7 @@ func _throw() -> void:
 		var spread := deg_to_rad(Tuning.DISHES_SPREAD) * (i / float(PER_VOLLEY - 1) - 0.5)
 		var dir := _aim.rotated(Vector3.UP, spread)
 		var p := Book.new()
-		p.setup(world, global_position + dir * (radius + 0.25), dir, occupant, Book.PLATE if i % 2 == 0 else Book.KNIFE)
+		p.setup(world, global_position + dir * (radius + 0.25), dir, credit(), Book.PLATE if i % 2 == 0 else Book.KNIFE)
 		world.add_child(p)
 		world.register_book(p)
 

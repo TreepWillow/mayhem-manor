@@ -25,6 +25,7 @@ const DEFAULT_MODS := {
 	"dodge_cd": 1.0,        # multiplier on BOTH dodge cooldowns
 	"dodge_iframes": 1.0,
 	"damage": 1.0,          # damage this ghost's objects deal
+	"walk": 1.0,            # walking, but not rushing
 	"dust": 1.0,            # how much dust a running ghost leaves behind
 }
 
@@ -51,17 +52,17 @@ static func body_roles() -> Array:
 static func ghost_roles() -> Array:
 	return [
 		{"id": "shade", "name": "Shade",
-		 "blurb": "The assassin. Fast, and leaves barely any dust for the body to read.",
-		 "mods": {"move": 1.15, "dust": 0.4}},
+		 "blurb": "The assassin. Teleports to where you point and sends out a shadow that strikes once. Walks slowly, leaves no dust unless the body is close, and loses Sanity for hanging about near it.",
+		 "mods": {"walk": 0.8}},
 		{"id": "poltergeist", "name": "Poltergeist",
-		 "blurb": "The trapper. Takes hold of furniture from well outside arm's reach.",
-		 "mods": {"possess_range": 1.9}},
+		 "blurb": "The trapper. Haunts furniture so that it goes off by itself when the body comes near. Traps never run out while you stay close to them.",
+		 "mods": {}},
 		{"id": "wraith", "name": "Wraith",
-		 "blurb": "The brawler. Everything it possesses hits harder.",
-		 "mods": {"damage": 1.25}},
+		 "blurb": "The brawler. Chases at speed, or shows itself and goes off like a bomb. If the body blocks one of its attacks, the next one hits harder.",
+		 "mods": {}},
 		{"id": "banshee", "name": "Banshee",
 		 "blurb": "Recovers Sanity quickly between attempts.",
-		 "warn": "Placeholder in the catalog: Shriek and Lullaby are undefined.",
+		 "warn": "Shriek and Lullaby have no effects written down yet, so it has no abilities.",
 		 "mods": {"regen": 1.6}},
 	]
 

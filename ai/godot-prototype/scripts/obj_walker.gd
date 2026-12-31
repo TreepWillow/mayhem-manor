@@ -29,6 +29,9 @@ func setup(p_world: World, pos: Vector3) -> void:
 func walking() -> bool:
 	return _walk > 0.0
 
+func _busy() -> bool:
+	return walking()
+
 func is_ready() -> bool:
 	return _cd <= 0.0 and _walk <= 0.0
 
@@ -60,6 +63,9 @@ func _chase(bot: BotInput, lead := 0.35) -> void:
 func net_state() -> Array:
 	return [position.x, position.z, _walk, _cd, _face] + _net_extra()
 
+func blend_net(a: Array, b: Array, f: float) -> void:
+	_net_at = NetView.between(a[0], a[1], b[0], b[1], f)
+
 func apply_net(s: Array) -> void:
 	_net_at = Vector3(s[0], 0, s[1])
 	_walk = s[2]
@@ -81,11 +87,11 @@ func _tick_walk(delta: float) -> float:
 		_cd = maxf(0.0, _cd - d)
 		if _walk > 0.0:
 			_walk -= d
-			if _walk <= 0.0 or occupant == null:
+			if _walk <= 0.0 or not crewed():
 				_walk = 0.0
 				_walk_ended()
 	elif _net_at != Vector3.INF:
-		position = _net_at if position.distance_to(_net_at) > 3.0 else position.lerp(_net_at, 1.0 - exp(-18.0 * delta))
+		position = _net_at
 	var step := World.flat(position - _shown_at).length() if _shown_at != Vector3.INF else 0.0
 	_shown_at = position
 	if delta > 0.0:

@@ -25,6 +25,7 @@ var lobby_name := ""
 var is_bot := false
 ## Seconds before this ghost may step through another mirror.
 var warp_cd := 0.0
+var power: GhostPower
 ## Shown instead of "P1" when set: "You" and the bots' names in a solo match.
 var nick := ""
 var body_role_id := ""
@@ -33,6 +34,14 @@ var ghost_role_id := ""
 ## Client only: the host did not send this ghost's position, because the player
 ## receiving the snapshot is holding the body and is not allowed to know.
 var net_hidden := false
+
+## Host: the last input heard from this player, when, and how far behind the host
+## their screen was at the time.
+var net_ack := 0
+var net_ack_at := 0.0
+var net_behind := 0.0
+## Client: our own ghost follows the host until this moment, then leads itself.
+var led_until := 0.0
 
 # --- The one bar. Ghost currency and body health are the same number. -------
 var sanity := Tuning.SANITY_START
@@ -75,6 +84,7 @@ func setup(p_world: World, p_index: int, p_input: PlayerInput) -> void:
 	index = p_index
 	input = p_input
 	color = Tuning.PLAYER_COLORS[p_index % Tuning.PLAYER_COLORS.size()]
+	power = GhostPower.new(self)
 
 func _ready() -> void:
 	_build_avatar()
@@ -114,6 +124,7 @@ func _process(delta: float) -> void:
 	if world.is_server and world.winner == null:
 		input.poll()
 		var scaled := delta * world.time_scale_at(global_position)
+		power.tick(scaled)
 		match state:
 			State.GHOST:
 				_tick_ghost(scaled)
@@ -122,33 +133,51 @@ func _process(delta: float) -> void:
 			State.POSSESSING:
 				_tick_possessing(scaled)
 
+	elif not world.is_server and world.winner == null and self == world.local_player():
+		_lead(delta)
+
 	_update_avatar(delta)
+
+## Client: is this us, moving at once instead of when the host says so?
+func leads_itself() -> bool:
+	return not world.is_server and state == State.GHOST and self == world.local_player() \
+		and world.winner == null and NetView.now() >= led_until
+
+## Client: our half of moving ourselves. HostBody does the body's.
+func _lead(delta: float) -> void:
+	if state == State.BODY:
+		_dodge_buffer = maxf(0.0, _dodge_buffer - delta)
+		if input.just_pressed(PlayerInput.A_CONFIRM):
+			_dodge_buffer = 0.12
+	elif leads_itself():
+		var d := delta * world.time_scale_at(global_position)
+		_drift(_ghost_velocity(), d)
+		position += World.flat(world.view.correction(delta / Engine.time_scale))
+		world.view.moved_to(global_position)
 
 # ---------------------------------------------------------------------------
 # Ghost
 # ---------------------------------------------------------------------------
 
 func _tick_ghost(delta: float) -> void:
-	sanity = minf(Tuning.SANITY_MAX, sanity + regen_rate() * delta)
+	if haunting_too_close():      # a Shade pays rent for loitering
+		sanity = maxf(minf(sanity, Tuning.SANITY_FLOOR), sanity - Tuning.SHADE_DRAIN * delta)
+	else:
+		sanity = minf(Tuning.SANITY_MAX, sanity + regen_rate() * delta)
 	warp_cd = maxf(0.0, warp_cd - delta)
 
 	var running := input.pressed(PlayerInput.A_RUN)
-	var speed := Tuning.GHOST_RUN_SPEED if running else Tuning.GHOST_WALK_SPEED
-	var vel := input.move_vector() * (speed * Tuning.MOVE_SPEED * ghost_mod("move"))
+	var vel := _ghost_velocity()
 
 	# Ejection launch decays on top of normal control.
 	if _launch_time > 0.0:
 		_launch_time -= delta
 		vel += _launch_vel * (_launch_time / Tuning.EJECT_LAUNCH_TIME)
 
-	# Ghosts move through walls -- no collision, just stay inside the manor.
-	position += vel * delta
-	position.x = clampf(position.x, Tuning.WALL, Tuning.ROOM_W - Tuning.WALL)
-	position.z = clampf(position.z, Tuning.WALL, Tuning.ROOM_H - Tuning.WALL)
-	position.y = 0.0
+	_drift(vel, delta)
 
 	# Running leaves dust. This is the body's only passive read on ghosts.
-	if running and vel.length_squared() > 0.0001:
+	if running and vel.length_squared() > 0.0001 and (ghost_role_id != "shade" or haunting_too_close()):
 		_dust_timer -= delta
 		if _dust_timer <= 0.0:
 			# A quieter ghost drops puffs further apart, so there is less of a
@@ -157,8 +186,29 @@ func _tick_ghost(delta: float) -> void:
 			_spawn_dust()
 			world.pending_dust.append(global_position)
 
-	if input.just_pressed(PlayerInput.A_CONFIRM):
+	if input.just_pressed(PlayerInput.A_PRIMARY):
+		power.use(GhostPower.PRIMARY)
+	elif input.just_pressed(PlayerInput.A_SECONDARY):
+		power.use(GhostPower.SECONDARY)
+	elif input.just_pressed(PlayerInput.A_CONFIRM) and power.manifest <= 0.0:
 		_try_possess()
+
+## A Shade out in the open next to the body: it can be noticed, and it suffers.
+func haunting_too_close() -> bool:
+	return ghost_role_id == "shade" and state == State.GHOST \
+		and World.flat_dist(global_position, world.host_body.global_position) < Tuning.SHADE_NEAR
+
+func _ghost_velocity() -> Vector3:
+	var running := input.pressed(PlayerInput.A_RUN)
+	var speed := Tuning.GHOST_RUN_SPEED if running else Tuning.GHOST_WALK_SPEED
+	return input.move_vector() * (speed * Tuning.MOVE_SPEED * ghost_mod("move") * (1.0 if running else ghost_mod("walk")) * power.pace())
+
+## Ghosts move through walls -- no collision, just stay inside the manor.
+func _drift(vel: Vector3, delta: float) -> void:
+	position += vel * delta
+	position.x = clampf(position.x, Tuning.WALL, Tuning.ROOM_W - Tuning.WALL)
+	position.z = clampf(position.z, Tuning.WALL, Tuning.ROOM_H - Tuning.WALL)
+	position.y = 0.0
 
 func _try_possess() -> void:
 	var best := nearest_possessable()
@@ -174,7 +224,7 @@ func nearest_possessable() -> Possessable:
 	for o in world.objects:
 		# Belt and braces: destroy() keeps this array clean, but a freed entry
 		# here would crash every possession attempt for the rest of the match.
-		if not is_instance_valid(o) or not o.can_possess():
+		if not is_instance_valid(o) or not o.can_possess() or o.sprung:
 			continue
 		var d := World.flat_dist(global_position, o.global_position) - o.radius
 		if d < best_d:
@@ -249,6 +299,7 @@ func take_dodge() -> bool:
 func enter_body() -> void:
 	_dodge_buffer = 0.0
 	release_object()
+	power.stop()
 	state = State.BODY
 	exchanges_sat_out = 0
 	_launch_time = 0.0
@@ -281,7 +332,7 @@ func _build_avatar() -> void:
 	_avatar.add_child(_tag)
 	_shown = position
 
-## Where to draw this ghost: between snapshots online, exactly where it is otherwise.
+## Where to draw this ghost.
 func smooth_position() -> Vector3:
 	return _shown
 
@@ -302,11 +353,74 @@ func _show_warp(was: Vector3) -> void:
 				ends.append([at, (o as ObjMirror).tone()])
 				break
 	if ends.size() < 2:
+		if ghost_role_id == "shade":
+			for at in [was, _shown]:
+				Sfx.at("teleport", at, -3.0 if world.viewer() == self else -9.0)
+				Fx.burst(world, at + Vector3(0, 0.9, 0), color.lerp(Color(0.2, 0.1, 0.3), 0.5), 36, 4.0, 0.3, 0.6, 0.5, true)
+				Fx.ring(world, at, color, 1.6, 0.35)
 		return
 	for e in ends:
 		Sfx.at("warp", e[0], -6.0, 0.0)
 		Fx.ring(world, e[0], e[1], 1.8, 0.45)
 		Fx.burst(world, e[0] + Vector3(0, 1.1, 0), e[1], 24, 3.5, 0.15, 0.7, 1.0)
+
+var _was_manifest := false
+var _was_chase := false
+var _pulse := 0.0
+var _blast: MeshInstance3D
+var _mark: MeshInstance3D
+
+## Everything a Ghost Role's abilities look like on the ghost itself.
+func _show_power(delta: float) -> void:
+	# Where Teleport would land, for the one who would be doing it.
+	var aiming := ghost_role_id == "shade" and state == State.GHOST and world.viewer() == self \
+		and power.ready(GhostPower.PRIMARY) and world.winner == null
+	if aiming and _mark == null:
+		_mark = Vis.ring(0.34, 0.46, Color(color.r, color.g, color.b, 0.55))
+		_mark.top_level = true
+		add_child(_mark)
+	if _mark != null:
+		_mark.visible = aiming
+		if aiming:
+			_mark.global_position = power.landing() + Vector3(0, 0.05, 0)
+			_mark.scale = Vector3.ONE * (1.0 + 0.08 * sin(Time.get_ticks_msec() / 140.0))
+
+	var chasing := power.chase > 0.0 and state == State.GHOST and not _avatar_hidden()
+	if chasing:
+		_pulse -= delta
+		if _pulse <= 0.0:
+			_pulse = 0.05
+			Fx.burst(world, _shown + Vector3(0, 0.8, 0), Color(color.r, color.g, color.b, 0.6), 3, 0.8, 0.28, 0.45, 0.3, true)
+		if not _was_chase:
+			Sfx.at("chase", _shown, -2.0 if world.viewer() == self else -9.0)
+	_was_chase = chasing
+
+	var up := power.manifest > 0.0 and state == State.GHOST
+	if up and not _was_manifest:
+		Sfx.at("manifest", _shown, 3.0, 0.0)
+		if _blast == null:
+			_blast = Vis.ring(Tuning.MANIFEST_RADIUS - 0.14, Tuning.MANIFEST_RADIUS, Color(1.0, 0.25, 0.15, 0.6))
+			_blast.set_meta("no_glow", true)
+			_avatar.add_child(_blast)
+			_blast.position.y = 0.05
+	if _blast != null:
+		_blast.visible = up
+	if up:
+		var k := 1.0 - power.manifest / Tuning.MANIFEST_TIME
+		_model.scale = Vector3.ONE * (1.0 + 0.7 * k + 0.05 * k * sin(Time.get_ticks_msec() / lerpf(90.0, 25.0, k)))
+		_pulse -= delta
+		if _pulse <= 0.0:
+			_pulse = lerpf(0.5, 0.12, k)
+			Fx.ring(world, _shown, Color(1.0, 0.3, 0.2), Tuning.MANIFEST_RADIUS, 0.4)
+	elif _was_manifest:
+		_model.scale = Vector3.ONE
+		if state == State.GHOST and world.winner == null:
+			Sfx.at("blast", _shown, 4.0, 0.0)
+			world.shake(0.9, _shown)
+			Fx.flash(world, _shown + Vector3(0, 1.0, 0), Color(1.0, 0.35, 0.2), 12.0, 0.5)
+			Fx.ring(world, _shown, Color(1.0, 0.4, 0.2), Tuning.MANIFEST_RADIUS * 1.15, 0.45)
+			Fx.burst(world, _shown + Vector3(0, 0.9, 0), color.lerp(Color(1.0, 0.3, 0.15), 0.6), 110, 9.0, 0.3, 0.8, -1.0)
+	_was_manifest = up
 
 ## The object this player is inside, on a client as well as the host.
 func possessed_view() -> Possessable:
@@ -319,11 +433,9 @@ func possessed_view() -> Possessable:
 
 func _update_avatar(delta: float) -> void:
 	var was := _shown
-	if world.is_server or _shown.distance_to(global_position) > 3.0:
-		_shown = global_position
-	else:
-		_shown = _shown.lerp(global_position, 1.0 - exp(-16.0 * delta))
+	_shown = global_position          # smooth already: see NetView
 	_show_warp(was)
+	_show_power(delta)
 	if was.distance_to(_shown) < 3.0 and delta > 0.0:
 		_vel = _vel.lerp((_shown - was) / delta, 1.0 - exp(-12.0 * delta))
 
@@ -356,6 +468,8 @@ func _update_avatar(delta: float) -> void:
 	_tag.visible = world.viewer() != self and not world.attract
 
 func _avatar_hidden() -> bool:
+	if power.manifest > 0.0 and not gone():
+		return false                # the one time a ghost lets itself be seen
 	return net_hidden or gone() or world.viewer_is_body()
 
 func _spawn_dust() -> void:

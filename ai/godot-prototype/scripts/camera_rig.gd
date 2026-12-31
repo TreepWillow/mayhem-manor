@@ -236,6 +236,9 @@ func _process(delta: float) -> void:
 	if me.input.third_person:
 		me.input.look_yaw = yaw
 		me.input.look_point = _aim_point(World.flat(_eye) if first_person() else at)
+		var gaze := -global_basis.z
+		var down: Variant = Plane(Vector3.UP, 0.0).intersects_ray(global_position, gaze)
+		me.input.look_floor = down if down != null else World.flat(global_position + gaze * 60.0)
 
 ## Where this player's eyes are, whoever or whatever they are being.
 func _look_out(me: Player, delta: float) -> void:

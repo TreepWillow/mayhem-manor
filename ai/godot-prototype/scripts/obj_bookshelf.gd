@@ -188,7 +188,7 @@ func _throw() -> void:
 	_cd = Tuning.SHELF_CD
 	var book := Book.new()
 	book.setup(world, global_position + _pending_aim * (radius + 0.25),
-		_pending_aim, occupant, ammo_kind)
+		_pending_aim, credit(), ammo_kind)
 	world.add_child(book)
 	world.register_book(book)
 

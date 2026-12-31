@@ -124,6 +124,33 @@ func _stage(w: Node, what: String) -> void:
 	if what.begins_with("use "):
 		await _use(world, what.trim_prefix("use "))
 		return
+	if what.begins_with("power "):          # "power shade", or "power wraith seen" by the body
+		var by := world.players[1 if what.ends_with("seen") else 0]
+		by.ghost_role_id = what.get_slice(" ", 1)
+		by.power = GhostPower.new(by)
+		by._model.queue_free()
+		by._model = GhostModel.new()
+		by._avatar.add_child(by._model)
+		by._model.build(by.color, by.ghost_role_id)
+		if world.current_body_player == by:
+			by.leave_body(Vector3.RIGHT)
+			by._launch_time = 0.0
+			world._give_body_to(world.players[0 if by != me else 1])
+		for p in world.players:
+			if p != me:
+				p.input = PlayerInput.new(PlayerInput.Device.NETWORK)
+		world.host_body.global_position = Manor.du(820, 470)
+		by.global_position = Manor.du(900, 440)
+		if by == me:
+			by.global_position = Manor.du(700, 470)
+			world.camera._process(0.0)
+			world.camera.yaw = -PI / 2
+		else:
+			world.camera._process(0.0)
+			world.camera.yaw = -PI / 2
+		await get_tree().create_timer(0.6).timeout
+		by.power.use(1)
+		return
 	if what == "win":
 		world.current_body_player.body_time = 999.0
 		return

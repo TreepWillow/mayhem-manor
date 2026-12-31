@@ -68,6 +68,42 @@ const POSSESS_RANGE := 48.0 * S           # GDD: "close to it or touching"
 const EJECT_LAUNCH_DIST := 190.0 * S      # GUESS
 const EJECT_LAUNCH_TIME := 0.35           # GUESS
 
+# --- Ghost Roles (GDD: obsidian-vault/Ghost Roles.md) ------------------------
+const SANITY_FLOOR := 5.0                 # GUESS: an ability never takes your last
+const TELEPORT_CD := 3.0                  # GDD
+const TELEPORT_RANGE := 14.0              # GUESS: metres
+const CLONE_CD := 5.0                     # GDD
+const CLONE_COST := 15.0                  # GUESS: "costs Sanity"
+const CLONE_LIFE := 20.0                  # GUESS
+const CLONE_PACE := 0.85                  # GUESS: of a ghost's own speed
+const CLONE_SIGHT := 5.0                  # GUESS
+const CLONE_REACH := 1.7                  # GUESS
+const CLONE_WINDUP := 0.55                # GUESS: it can be seen for this long
+const CLONE_DAMAGE := 10.0                # GUESS
+const SHADE_NEAR := 4.5                   # GUESS: "near the Body"
+const SHADE_DRAIN := 2.0                  # GUESS: per second, and no regen meanwhile
+
+const HAUNT_TIME := 30.0                  # GDD
+const HAUNT_CHARGES := 3                  # GDD
+const HAUNT_RECHARGE := 10.0              # GDD
+const HAUNT_RADIUS := 6.0                 # GUESS: "nearest", "nearby", "near a Poltergeist"
+const HAUNT_TRIGGER := 6.5                # GUESS: "once the body is near enough"
+const HAUNT_NOTICE := 0.35                # GUESS: near for this long before it acts
+const MASS_HAUNT_TIME := 5.0              # GDD
+const MASS_HAUNT_CD := 10.0               # GDD
+const MASS_HAUNT_COST := 25.0             # GUESS
+
+const CHASE_SPEED := 1.6                  # GUESS
+const CHASE_TIME := 2.5                   # GUESS
+const CHASE_CD := 8.0                     # GUESS: none is written down
+const MANIFEST_TIME := 3.0                # GUESS
+const MANIFEST_SPEED := 0.6               # GUESS
+const MANIFEST_RADIUS := 3.2              # GUESS
+const MANIFEST_DAMAGE := 20.0             # GUESS
+const MANIFEST_CD := 15.0                 # GDD
+const MANIFEST_COST := 20.0               # GUESS
+const WRAITH_GRUDGE := 1.5                # GUESS: the next hit after the body blocks one
+
 # --- Win condition ----------------------------------------------------------
 ## The prototype substitutes "most body time" for fragments + escape, exactly as
 ## Prototype Scope Proposal suggests. Fragments are deliberately not built.

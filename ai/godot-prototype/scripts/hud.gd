@@ -253,9 +253,18 @@ func _draw_verbs(me: Player) -> void:
 		_:
 			_panel.draw_circle(c, 2.0, Color(1, 1, 1, 0.5))
 			var near := world.offered
-			var items := [[Binds.move_name("p1"), "Drift" if not near is ObjMirror else "Into the glass to travel", true], [Binds.prompt("run"), "Rush (leaves dust)", true]]
+			var items := [[Binds.move_name("p1"), "Drift" if not near is ObjMirror else "Into the glass to travel", true], [Binds.prompt("run"), "Rush (leaves dust)" if me.ghost_role_id != "shade" or me.haunting_too_close() else "Rush", true]]
 			if near != null:
 				items.push_front([Binds.prompt("confirm"), "Possess the %s" % near.display_name.to_lower(), true])
+			for slot in 2:
+				if me.power.has(slot):
+					items.append([Binds.prompt(["primary", "secondary"][slot]), me.power.hint(slot), me.power.ready(slot)])
+			if me.power.manifest > 0.0:
+				items = [[Binds.move_name("p1"), "Get close: %.1f" % me.power.manifest, true]]
+			if me.power.stung:
+				_text(c + Vector2(-200, 130), "Blocked! Your next hit is stronger", 15, Color(1.0, 0.6, 0.45), Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, 400)
+			elif me.haunting_too_close():
+				_text(c + Vector2(-200, 130), "Too close to the body: losing Sanity", 15, Color(1.0, 0.6, 0.45), Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, 400)
 			_keys(y, items + _view_key())
 			_help_line("You are a ghost. Pass through walls, find the glowing body, and climb into furniture on its path.")
 	if me.state != Player.State.BODY:
@@ -352,6 +361,10 @@ func _draw_plan(me: Player) -> void:
 		var pulse := 5.5 + sin(Time.get_ticks_msec() / 160.0) * 1.2
 		_panel.draw_circle(to.call(world.host_body.global_position), pulse, world.current_body_player.color)
 		_panel.draw_arc(to.call(world.host_body.global_position), pulse + 2.0, 0, TAU, 20, Color.WHITE, 1.5, true)
+	else:
+		for p in world.players:            # a Wraith that has shown itself
+			if p.state == Player.State.GHOST and p.power.manifest > 0.0:
+				_panel.draw_circle(to.call(p.global_position), 4.5, Color(1.0, 0.3, 0.2))
 	var at: Vector2 = to.call(here)
 	var f3 := Basis(Vector3.UP, me.input.look_yaw) * Vector3.FORWARD
 	var f := Vector2(f3.x, f3.z)

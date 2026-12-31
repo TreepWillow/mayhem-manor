@@ -21,6 +21,20 @@ var net_index := -1
 ## Client only: something is in this object, but this viewer is holding the body
 ## and is not allowed to know who. The "Haunted" tell from the design notes.
 var net_anonymous := false
+
+## Haunted, in the designer's sense: a Poltergeist left it armed and nobody is
+## inside. When the body comes near it acts by itself, once, as that ghost's doing.
+var haunter: Player = null
+var haunt_left := 0.0
+## It has noticed the body and is doing whatever it does.
+var sprung := false
+## Client: armed, whether or not we may know by whom.
+var net_armed := false
+var _spook: BotInput = null
+var _near_for := 0.0
+var _acting := 0.0
+var _wisp := 0.0
+var _was_armed := false
 var display_name := "Object"
 var radius := 26.0 * Tuning.S
 ## Which way it faces when nobody is swinging it. 0 is towards +Z.
@@ -114,6 +128,63 @@ func secondary(_aim: Vector3) -> void:
 func steer(_move: Vector3, _delta: float) -> void:
 	pass
 
+# --- haunting (host only, bar the first two) ---
+
+func armed() -> bool:
+	return haunter != null or net_armed
+
+func can_haunt() -> bool:
+	return can_possess() and not armed()
+
+func haunt(by: Player, seconds: float) -> void:
+	haunter = by
+	haunt_left = seconds
+	sprung = false
+	_near_for = 0.0
+	_acting = 0.0
+	# Its instincts are a bot's: the same reading of when each thing is worth using.
+	_spook = BotInput.new(world, 1)
+	_spook.me = by
+
+func unhaunt() -> void:
+	haunter = null
+	haunt_left = 0.0
+	sprung = false
+	_spook = null
+
+func tick_haunt(delta: float) -> void:
+	if haunter == null:
+		return
+	var d := delta * world.time_scale_at(global_position)
+	if sprung:
+		_acting += d
+		_spook.operate(self, d)
+		if not is_queued_for_deletion() and _acting > 0.6 and (_acting > 8.0 or (can_release() and not _busy())):
+			unhaunt()
+		return
+	if not world.poltergeist_near(global_position):
+		haunt_left -= d
+		if haunt_left <= 0.0:
+			unhaunt()
+			return
+	if occupant != null:
+		return                      # somebody has got in; it waits until they leave
+	_near_for = _near_for + d if dist_to_body() <= Tuning.HAUNT_TRIGGER else 0.0
+	if _near_for >= Tuning.HAUNT_NOTICE:
+		sprung = _spook.operate(self, d)
+
+## Still in the middle of something that can_release() does not know about.
+func _busy() -> bool:
+	return false
+
+## Somebody, or something, is working it.
+func crewed() -> bool:
+	return occupant != null or sprung
+
+## Whose damage this is.
+func credit() -> Player:
+	return occupant if occupant != null else haunter
+
 # --- how a bot uses it ---
 
 ## 0..1: how much good this would do against a body standing at `at`.
@@ -140,6 +211,10 @@ func net_state() -> Array:
 	return []
 
 func apply_net(_s: Array) -> void:
+	pass
+
+## Client: part-way between two of those, for things that get about.
+func blend_net(_a: Array, _b: Array, _f: float) -> void:
 	pass
 
 ## A static collider matching a mesh of `size` centred at `height / 2`.
@@ -193,9 +268,10 @@ func hit_body(amount: float) -> void:
 	if world.host_body == null or not world.is_server:
 		return
 	var scaled := amount
-	if occupant != null:
-		scaled *= occupant.ghost_mod("damage")
-	world.host_body.take_damage(scaled, occupant)
+	var by := credit()
+	if by != null:
+		scaled *= by.ghost_mod("damage")
+	world.host_body.take_damage(scaled, by)
 
 ## Flat distance from this object to the body, or INF if there isn't one.
 func dist_to_body() -> float:
@@ -206,7 +282,7 @@ func dist_to_body() -> float:
 
 ## Somebody is in here. Everyone can tell.
 func is_haunted() -> bool:
-	return occupant != null or net_anonymous
+	return occupant != null or net_anonymous or sprung
 
 ## ...but only ghosts can tell who.
 func occupant_known() -> bool:
@@ -279,6 +355,18 @@ func update_common(note := "", charge := 0.0) -> void:
 	if through != _through:
 		_through = through
 		Fx.glow_through(self, through, col)
+	# Armed and waiting: wisps coming off it, which everybody can see.
+	var set_ := armed()
+	if set_ and not _was_armed and not world.viewer_is_body():
+		Sfx.at("haunt", global_position, -3.0)
+	_was_armed = set_
+	if set_:
+		_wisp -= get_process_delta_time()
+		if _wisp <= 0.0:
+			_wisp = 0.12
+			var tone := haunter.color.lerp(Color(0.6, 1.0, 0.7), 0.35) if haunter != null and not world.viewer_is_body() else Color(0.55, 1.0, 0.65)
+			var a := randf() * TAU
+			Fx.burst(world, anchor() + Vector3(cos(a) * radius, randf_range(0.2, 1.1), sin(a) * radius), Color(tone.r, tone.g, tone.b, 0.8), 2, 0.5, 0.15, 1.1, 0.9)
 	for e in _eyes:
 		e.visible = haunted
 		if haunted:

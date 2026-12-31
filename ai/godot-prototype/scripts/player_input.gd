@@ -30,6 +30,7 @@ var label: String
 var net_move := Vector3.ZERO
 var net_aim := Vector3.RIGHT
 var net_buttons := 0
+var net_span := 0.0             # how far off it is pointing
 
 ## Would this player step through that mirror if they walked into it?
 func wants_mirror(_m: ObjMirror) -> bool:
@@ -41,6 +42,7 @@ func wants_mirror(_m: ObjMirror) -> bool:
 var third_person := false
 var look_yaw := 0.0
 var look_point := Vector3.ZERO
+var look_floor := Vector3.ZERO
 
 var _held := [false, false, false, false]
 var _prev := [false, false, false, false]
@@ -141,6 +143,18 @@ func aim_dir(origin: Vector3, cam: Camera3D) -> Vector3:
 				return _facing
 			stick = stick.normalized()
 			return Vector3(stick.x, 0.0, stick.y)
+
+## The spot on the floor this player is pointing at, walls or no walls.
+func aim_spot(origin: Vector3, cam: Camera3D) -> Vector3:
+	if device == Device.NETWORK:
+		return origin + net_aim * net_span
+	if third_person:
+		return look_floor
+	if device == Device.KEYBOARD_WASD:
+		var hit: Variant = _mouse_on_floor(cam)
+		if hit != null:
+			return hit
+	return origin + aim_dir(origin, cam) * 6.0
 
 static func _any_pad() -> int:
 	var pads := Input.get_connected_joypads()

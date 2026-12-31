@@ -42,6 +42,12 @@ func _ready() -> void:
 func _wait(seconds: float) -> void:
 	await get_tree().create_timer(seconds).timeout
 
+func _until(what: Callable) -> void:
+	for i in 400:
+		if what.call():
+			return
+		await _wait(0.02)
+
 func _await_peers(n: int) -> void:
 	for i in 1200:
 		if Net.count() >= n:
@@ -110,6 +116,17 @@ func _host() -> void:
 	Net.rules_changed()
 	await _wait(4.0)
 
+	# A clone out of sight, a trap, and a Wraith that lets itself be seen.
+	me.release_object()
+	me.global_position = Vector3(3, 0, 3)
+	world.spawn_clone(me)
+	_first(ObjDresser).haunt(me, 30.0)
+	await _wait(1.0)
+	me.ghost_role_id = "wraith"
+	me.power.use(1)
+	check(me.power.manifest > 0.0, "the host's ghost shows itself")
+	await _wait(2.0)
+
 	# The client goes home in the middle of the match, still holding the body.
 	Tuning.GAME_SPEED = 1.0
 	for i in 600:
@@ -175,6 +192,12 @@ func _client() -> void:
 	check(is_equal_approx(Engine.time_scale, 0.8), "the host's game speed applies here")
 	check(world.dim_left > 0.0, "and a snuffed lamp blinds the body here")
 	check(Tuning.WIN_BODY_SECONDS == 90.0, "and so do the rest of the host's rules")
+	await _until(func(): return _first(ObjDresser).net_armed)
+	check(_first(ObjDresser).net_armed and _first(ObjDresser).haunter == null, "a haunted dresser shows, but not whose it is")
+	check(world.clones.is_empty() and other.net_hidden, "a shadow clone is not mentioned until it attacks")
+	await _until(func(): return other.power.manifest > 0.0)
+	await _wait(0.1)
+	check(not other.net_hidden and other.power.manifest > 0.0 and other._avatar.visible, "a Wraith that manifests can be seen even by the body")
 	var panel := SettingsPanel.new()
 	add_child(panel)
 	var speed: Dictionary = panel._rows.filter(func(r): return r.knob.key == "game_speed")[0]

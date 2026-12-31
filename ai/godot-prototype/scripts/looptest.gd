@@ -131,11 +131,14 @@ func _run() -> void:
 	await _wait(0.3)
 	check(not Net.players[Net.local_id()].ready, "and asked to get ready again")
 	check(Net.config.bots == 3, "with the settings as they were")
+	await _wait(1.0)
 	if host:
 		Net.set_config("map", "nursery")
 		Net.set_config("bots", 6)
 		Net.set_config("bots_body", true)
-	await _wait(0.4)
+	for i in 300:
+		if Net.config.bots == 6: break
+		await _wait(0.01)
 	Net.set_my_ready(true)
 	await _wait(0.8)
 	if host:
