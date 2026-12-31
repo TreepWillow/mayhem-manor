@@ -31,10 +31,11 @@ func _ready() -> void:
 		await _cameras(get_child(0) as World, out)
 		return
 	if OS.get_environment("SHOT_CLICK").length() > 0:      # press a menu button by its text
-		await get_tree().create_timer(0.3).timeout
-		for b in find_children("*", "Button", true, false):
-			if (b as Button).text == OS.get_environment("SHOT_CLICK"):
-				(b as Button).pressed.emit()
+		for name_ in OS.get_environment("SHOT_CLICK").split(">"):      # "One>Then another"
+			await get_tree().create_timer(0.3).timeout
+			for b in find_children("*", "Button", true, false):
+				if (b as Button).text == name_:
+					(b as Button).pressed.emit()
 	var at := 0.0
 	var n := 0
 	for s in OS.get_environment("SHOT_AT").split(",", false):

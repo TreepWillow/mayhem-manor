@@ -57,9 +57,9 @@ manor themes. All cosmetic — no mechanical monetization is contemplated.
 > See **[[Implementation Status]]** for the full account of what exists, how to run
 > it, what is verified, and where the build knowingly differs from these notes.
 
-`ai/godot-prototype/` is a playable 3D top-down Godot 4 project with online
-multiplayer, a lobby, roles, two game modes and a ten-room manor. 60 offline rule
-checks and 23 networking checks pass.
+`ai/godot-prototype/` is a playable third-person 3D Godot 4 project with bots,
+online multiplayer, a lobby, roles, two game modes, a ten-room manor, and original
+music and sound. 60 rule, 17 visibility and 23 networking checks pass.
 
 `godot-project/` — the hand-authored project — is still two stub scenes with no
 scripts. Nothing has been promoted into it.
@@ -67,4 +67,4 @@ scripts. Nothing has been promoted into it.
 The designed content still outruns the implementation, but far less than it did:
 **4 of 18** [[Object Catalog|objects]], **2 of 6** [[Game Mode Catalog|game modes]],
 and all 9 roles present as balance knobs rather than as the abilities the catalogs
-describe. Audio, haunting tiers and the Daylight Timer remain untouched.
+describe. Haunting tiers and the Daylight Timer remain untouched.

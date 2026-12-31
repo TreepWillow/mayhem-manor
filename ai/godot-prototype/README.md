@@ -2,7 +2,7 @@
 
 A standalone Godot 4 project that plays the **body ↔ ghost rotation**, and nothing else.
 
-3D, viewed from a fixed top-down camera.
+3D, in third person. Play it alone against bots, online, or sharing a screen.
 
 Built to the cut in [`ai/notes/Prototype Scope Proposal.md`](../notes/Prototype%20Scope%20Proposal.md),
 which names the one question a first playable should answer:
@@ -29,6 +29,12 @@ godot --headless --path ai/godot-prototype --import          # first run only
 godot --headless --path ai/godot-prototype scenes/selftest.tscn
 ```
 
+What each side is allowed to see and hear, in a solo match:
+
+```bash
+godot --headless --path ai/godot-prototype scenes/viewtest.tscn
+```
+
 And the networking smoke test, which needs two processes — host first:
 
 ```bash
@@ -47,17 +53,21 @@ above fixes it; opening the project in the editor once does the same thing.
 
 It stands up a real 4-player match and asserts the design rules directly —
 succession order, the Sanity refund on ejection, carry-in, contact-range
-possession, dodge cooldown asymmetry, the Clock's time scaling. 46 checks.
+possession, dodge cooldown asymmetry, the Clock's time scaling. 60 checks.
 Run it after changing anything in `scripts/`.
 
 ---
 
 ## Controls
 
-Two keyboard players always exist. A third and fourth are added automatically if
-gamepads are connected (up to 4 total).
+**Alone or online** you have the whole keyboard and mouse, or a gamepad: the mouse
+or right stick turns the camera, and movement and aim follow it. `H` toggles the
+hint line.
 
-| | P1 | P2 | Gamepad |
+**Sharing a screen**, two keyboard players always exist, and a third and fourth are
+added if gamepads are connected.
+
+| | P1 (and solo/online) | P2 | Gamepad |
 | --- | --- | --- | --- |
 | Move | `WASD` | Arrows | Left stick |
 | Aim | Mouse | facing direction | Right stick |
@@ -66,8 +76,8 @@ gamepads are connected (up to 4 total).
 | Secondary ability | Right click | `,` | `Y` |
 | Run *(leaves dust)* | `Shift` | `/` | Right trigger |
 
-Mouse aim raycasts through the camera onto the floor plane rather than reading a
-cursor position, so it stays correct if you tilt the camera (see below).
+Aim is where the reticle meets the floor, raycast through the camera, so it is
+correct in either view.
 
 `Esc` (or **Start** on any pad) pauses. `R` restarts after a win.
 
@@ -83,33 +93,57 @@ every logic node keeps its origin **on the floor** at `y = 0`. Only meshes are l
 A distance check is therefore the same flat floor measurement it was when this
 prototype was 2D, and the design rules port over without reinterpretation.
 
-Screen mapping is deliberately unchanged from that 2D build — `+X` is right, `+Z` is
-down the screen — so WASD and the mouse read exactly as before.
+**Third person** whenever the screen belongs to one player (solo, online). The camera
+sits behind your ghost, your body, or the furniture you are in. As the body it stops at
+walls; as a ghost it passes through them and cuts away whatever is in between.
 
-Three knobs in `scripts/tuning.gd`:
+**Seeing through walls.** Anyone a player is entitled to see anywhere in the house
+glows through walls in their colour: for a ghost, that is the body and every other
+ghost, including the furniture they are in. The body gets no such glow, because by
+design it cannot see ghosts at all. It has dust, creaks, glowing eyes and rattling.
 
-- `CAM_HEIGHT` (16 m) — how much of the manor is in frame
-- `CAM_TILT_DEG` (0) — pivots the camera back around the room centre. Straight down
-  is the default because that is what "top-down" means here; a few degrees of tilt
-  shows object sides if you want more of the 3D read. Aim and movement stay correct
-  at any tilt.
-- `CAM_FOV` (75) — perspective, not orthographic, on purpose: the slight lean on
-  objects near the screen edge is what tells you they have height.
+**Overhead** when the screen is shared, since there is nobody to stand behind.
 
-The one directional light is not decoration. The shadow it drops beside each object
-is most of what makes a top-down view read as solid rather than as flat shapes.
+Everything is modelled in code and drawn with one stylised shader; there are no imported
+models or textures.
+
+## Bots
+
+**Play against bots**: 1–7 opponents, three tempers (Timid, Restless, Vengeful), either
+mode, and your own two roles. A bot is a `PlayerInput`, so it is bound by every cooldown
+and rule you are, and by the information rules: as the body it knows only that something
+nearby is haunted, never by whom.
+
+To measure instead of play:
+
+```bash
+SIM_MATCHES=4 SIM_BOTS=4 SIM_SKILL=1 SIM_MODE=koth \
+  godot --headless --fixed-fps 60 --path ai/godot-prototype scenes/botsim.tscn
+```
+
+It reports match and possession length, hits, where ghosts spent their time, and whether
+any match got stuck.
+
+## Sound
+
+`node tools/make_audio.mjs` synthesises everything in `audio/` (needs node and ffmpeg).
+Nothing is sampled. The match theme has a second, urgent layer that fades in as the
+current possession nears its end or somebody nears a win. The body hears furniture creak
+when a ghost climbs in, but never the ghost.
 
 ## Menus
 
-The prototype boots into `scenes/menu.tscn`: **Play**, **Settings**, **Quit**.
+The prototype boots into `scenes/menu.tscn`: **Play against bots**, **Share this
+screen**, **Play online**, **Settings**, **Quit**, over a live match between bots.
 In a match, `Esc` or Start opens the pause menu — Resume, Settings, Restart match,
 Quit to menu, Quit to desktop — which pauses the tree, so the whole simulation and
 the HUD's fading log stop dead rather than running on behind the overlay.
 
-### Settings are the balance knobs, not graphics options
+### Settings
 
-This is a loop prototype, so the settings screen exposes the numbers a playtest
-argues about. They apply immediately, including mid-match, and persist to
+The first few are comfort: music and effects volume, look sensitivity, camera
+distance, and lamp shadows (turn those off first if the game runs slowly). The rest
+are the balance numbers a playtest argues about. All apply immediately, including mid-match, and persist to
 `user://settings.cfg`:
 
 | | default | why it is in here |
@@ -120,7 +154,7 @@ argues about. They apply immediately, including mid-match, and persist to
 | Clock aura slow factor | 0.45x | how brutal the time aura feels |
 | Body time to win | 60s | shorter matches show more exchanges per session |
 | Catch-up regen | off | the deferred GDD rule, one toggle away |
-| Camera tilt / height | 0°, 16 m | framing; the camera re-aims live as you drag |
+| Shared-screen camera tilt / height | 24°, 31 m | framing; re-aims live as you drag |
 | Fullscreen | off | shared screen, so bigger is better |
 
 Each row says what the knob does to the match and whether the number is GDD or
@@ -128,7 +162,7 @@ GUESS, and once you move one it shows what it was. **Reset to defaults** reads t
 values compiled into `tuning.gd` rather than a second copy of them, so it cannot
 drift from the design notes.
 
-Those eight values are `static var` in `tuning.gd`; everything else stays `const`.
+The balance values are `static var` in `tuning.gd`; everything else stays `const`.
 The headless self-test sets `Settings.ignore_saved` before it builds a World, so it
 always asserts against the design defaults and never against whatever you last left
 in the menu.
@@ -153,12 +187,14 @@ drawn:
 | --- | --- | --- |
 | Ghost positions | yes | **no** |
 | Who is inside a haunted object | yes | **no** — only *that* something is |
-| Dust from running ghosts | yes | yes — it is the body's only read |
+| The body's memory fragments | yes | its own, naturally |
+| Dust from running ghosts | yes | yes — one of the body's few reads |
 | Sanity, damage race, standings | yes | yes — the HUD needs them by design |
 
 Clients are not trusted with secrets they are supposed to be hunting for, so there is
-nothing in a client's memory to datamine. The same rule covers memory fragments: each
-player's set is sent only to that player.
+nothing in a client's memory to datamine. A player's memory fragments
+go to that player, and to the ghosts while that player holds the body, so they can
+get ahead of it.
 
 ### The lobby
 
@@ -315,27 +351,25 @@ Each was chosen to test a different verb rather than to fill a catalog.
 
 Per the scope proposal, not oversights:
 
-- **Body and Ghost roles.** Roles are balance knobs on a loop that has to be fun
-  first. Tuning the Little Girl's stealth uptime is meaningless before you know how
-  long an average possession lasts.
+- **Role abilities.** Roles exist as small modifiers and as costumes; the Shriek,
+  the Lullaby and the rest of the catalogs do not.
 - **Memory fragments and the escape.** Built after all, because the lobby offers
   the mode -- but only the Classic rules: one set each, one per room, owner-only,
-  permanent, front door on touch. Ghosts watching the body do not see the body's
-  fragments, and there are no hidden-fragment or team variants.
+  permanent, front door on touch. There are no hidden-fragment or team variants.
 - **Catch-up regen.** Implemented but **off** (`Tuning.CATCHUP_ENABLED`). It fixes a
   lockout problem you cannot observe at 2–4 players; ship flat 1/sec, watch for
   lockout, then switch it on.
-- **Haunting**, the other 14 objects, all game modes, lobby settings, networking.
+- **Haunting**, the other 14 objects, the other four game modes.
 
 ---
 
 ## Known limitations
 
-**Shared screen destroys the information asymmetry — so play online instead.** The
+**Shared screen destroys the information asymmetry — so play solo or online instead.** The
 whole design rests on ghosts seeing everything while the body infers from dust and
 object tells, and on one monitor the body's player can see every ghost. Local play
-can still only tell you whether the *rotation and economy* feel good. **Play online**
-and the asymmetry is real: the host never sends ghost positions to whoever is holding
+can still only tell you whether the *rotation and economy* feel good. Against bots or
+online the asymmetry is real: the host never sends ghost positions to whoever is holding
 the body. See **Online**, below.
 
 **Steam friend invites are not wired up.** Hosting and joining work over the network
@@ -344,9 +378,11 @@ project. The seam is one function — see **Going through Steam**.
 
 **Ghost aim for P2** is movement facing, not a real aim axis.
 
-**No sound**, no art, no menu. Every visual is a primitive mesh built in code —
-boxes, spheres, cylinders and `Label3D` tags, all from `scripts/vis.gd` — deliberately,
-so there are still no assets to manage while the numbers are moving.
+**Bots are opponents, not a balance oracle.** They follow the rules, but nobody has
+yet compared how they play with how people do.
+
+**The sound has been measured, not listened to.** Tuning, loudness, clipping and loop
+seams were checked by program; whether it is any good needs ears.
 
 ---
 
@@ -357,7 +393,7 @@ either `GDD` (specified in the design notes) or `GUESS` (invented to make it run
 The GUESS values are the ones to argue with — they were picked to be playable, not
 because anything says they are right.
 
-Eight of them can also be moved from the in-game Settings menu; see **Menus** above.
+Several of them can also be moved from the in-game Settings menu; see **Menus** above.
 
 **Units.** The first pass of this prototype was 2D and its numbers were pixels on a
 1600×900 room. Those numbers had been played, so they are kept verbatim and
@@ -387,8 +423,16 @@ scripts/
   main_menu.gd       Play / Settings / Quit; loads settings on boot
   pause_menu.gd      Esc or Start; pauses the tree
   ui.gd              menu widget factories: panel, button, slider, note
-  vis.gd             primitive-mesh factories: box, sphere, ring, disc, Label3D
-  world.gd           hub: the floor plan, lights, camera, runs succession
+  vis.gd             rings, markers and labels
+  match_config.gd    what kind of match to start: solo, shared, watching; bots, mode
+  bot_input.gd       an NPC player: a PlayerInput that presses the same buttons
+  nav.gd             the walking grid the body bot plans on
+  sculpt.gd          modelling in code: lathes, boxes, balls, with a material kind
+  manor.gd           the house: walls, floors, windows, lamps, furniture
+  body_model.gd  ghost_model.gd    the characters, one outfit per role
+  camera_rig.gd      third person, the shared overhead view, the menu's drift
+  fx.gd  sfx.gd      bursts, rings, the through-wall glow; every sound (autoload)
+  world.gd           hub: the floor plan, rules, snapshots, runs succession
   player.gd          one identity across Ghost / Body / Possessing  (Node3D)
   player_input.gd    per-device input; mouse aim raycasts onto the floor plane
   host_body.gd       the single contested body       (CharacterBody3D, floating)
@@ -397,14 +441,18 @@ scripts/
   book.gd            thrown projectile               (Area3D)
   breakable_proxy.gd forwards body collisions to breakable furniture
   hud.gd             sanity, damage race, per-player strip, event log (CanvasLayer)
-  selftest.gd        headless assertions against the design rules
+  selftest.gd  viewtest.gd  nettest.gd    headless assertions
+  botsim.gd          bots against bots, faster than real time, with statistics
+  shot.gd            screenshots from any camera, for looking at the thing
+shaders/             one for props, plus floors, ghosts, glow, flame, windows
+audio/               generated by tools/make_audio.mjs; do not edit by hand
+fonts/               Noto Serif Display, SIL Open Font License 1.1
 scenes/
   menu.tscn          the main menu -- the boot scene
   lobby.tscn         the online lobby
   main.tscn          the game
   selftest.tscn      the rules test
+  viewtest.tscn      who may see and hear what
+  botsim.tscn        bots against bots
   nettest.tscn       the two-process networking test
 ```
-
-The HUD is the one thing the move to 3D did not touch: it was already a `CanvasLayer`
-drawing in screen space, and it still is.

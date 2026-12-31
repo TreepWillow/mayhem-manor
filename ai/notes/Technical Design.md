@@ -25,23 +25,24 @@ Current state: `scenes/main.tscn` (a placeholder Play/Quit menu) and `scenes/map
 
 ## Camera and dimensionality
 
-**3D, with a fixed top-down camera.** Decided 2026-10-02; the design notes had not
-previously committed to either, so nothing elsewhere in the GDD changes.
+**3D, third person.** The designer asked for this on 2026-12-31, replacing the fixed
+top-down camera decided on 2026-10-02. A screen shared by several players still uses an
+overhead view, because there is no one player to follow.
 
 The [[Prototype Scope Proposal|loop prototype]] is built this way. It keeps the
 simulation strictly 2.5D — everything moves on the XZ plane and every logic node's
 origin sits on the floor — so distances stay flat floor measurements and the rules in
 these notes port without reinterpretation. Height is presentation only.
 
-Two things this buys that matter to the design rather than to the art:
+What the change means for the design:
 
-- The shadow each object drops is a cheap, readable tell under a top-down view, which
-  the [[Haunted Objects|Haunted]] tier and the Attacking telegraph both need.
-- Object silhouettes stay distinguishable from directly above, which is what
-  [[Vision and Information|the body's inference game]] rests on.
-
-Open: whether the shipping camera stays locked straight down or takes a few degrees
-of tilt. The prototype exposes it as one constant so it can be answered by feel.
+- The overhead view gave everyone the whole map for free. In third person that has to be
+  given back on purpose: **any player you are entitled to see anywhere on the map glows
+  through walls**, and there is a floor plan in the corner. For ghosts that covers the
+  body and other ghosts; the body is entitled to none of it.
+- [[Vision and Information|The body's inference game]] gets harder and better: it can be
+  crept up on from behind, so sound and glowing eyes now carry weight that dust used to
+  carry alone.
 
 ## Platforms
 

@@ -17,7 +17,7 @@ Keeping AI output separate from hand-authored work means:
 | --- | --- |
 | `notes/` | An Obsidian-compatible note set derived from `obsidian-vault/` and the GDD in `README.md`, plus the design decisions recorded in `notes/Resolved Questions.md` |
 | `notes/Implementation Status.md` | **Start here to continue the project.** What actually exists in code, how to run it, what is verified, and where the build knowingly differs from the design notes. |
-| `godot-prototype/` | A standalone, playable Godot 4 project. 3D top-down, a ten-room manor, online multiplayer with a lobby, roles, two game modes. Has its own README. |
+| `godot-prototype/` | A standalone, playable Godot 4 project. Third-person 3D, a ten-room manor, bots to play against, original music and sound, online multiplayer with a lobby, roles, two game modes. Has its own README. |
 
 ## `notes/` — how to use it
 

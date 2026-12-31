@@ -1,6 +1,6 @@
 ---
 tags: [mayhem-manor, production, ai-generated]
-source: read from ai/godot-prototype/ on 2026-10-02
+source: read from ai/godot-prototype/ on 2026-12-31
 status: record
 ---
 
@@ -16,7 +16,7 @@ status: record
 > stale the moment the code changes.
 
 All of it lives in **`ai/godot-prototype/`** — a standalone Godot 4 project, still
-untouched by and separate from `godot-project/`. 24 scripts, ~4,600 lines.
+untouched by and separate from `godot-project/`. 37 scripts, ~8,500 lines.
 
 ---
 
@@ -26,6 +26,7 @@ untouched by and separate from `godot-project/`. 24 scripts, ~4,600 lines.
 godot --path ai/godot-prototype                                   # play
 godot --headless --path ai/godot-prototype --import               # FIRST RUN ONLY
 godot --headless --path ai/godot-prototype scenes/selftest.tscn   # 60 rule checks
+godot --headless --path ai/godot-prototype scenes/viewtest.tscn   # 17 checks on who may see and hear what
 ```
 
 > [!warning] A fresh checkout must be imported once
@@ -53,7 +54,7 @@ carry-in, succession by most damage with nearest-ghost as tiebreak,
 [[Combat and Dodge|dodge]] with both cooldown outcomes, contact-range possession,
 and the damage-race HUD.
 
-### Presentation — 3D, top-down
+### Presentation — 3D, third person
 Ported from the original 2D build. The simulation is strictly 2.5D: everything is
 on the XZ plane, every logic node's origin sits on the floor at `y = 0`, and only
 meshes are lifted — so a distance check is still a flat floor measurement and the
@@ -62,10 +63,20 @@ design rules ported without reinterpretation.
 - **Units**: `S = 0.025` converts the 2D build's playtested pixel values to metres.
   The 1600×900 room became a **40 × 22.5 m** manor floor. Numbers in `tuning.gd`
   are still written as `250.0 * S` so they stay greppable against these notes.
-- **Camera**: straight down, perspective, 46° at 30 m. Long lens deliberately — a
-  wide one makes the walls lean so hard at the screen edge that the end rooms
-  disappear under them. Tilt and height are live settings.
-- Every visual is a primitive mesh built in code. **There are still no art assets.**
+- **Camera**: third person whenever one player owns the screen (solo, online). A
+  shared screen keeps the overhead view, tilted 24° at 31 m.
+- **Through walls**: ghosts see the body and each other glowing through walls, as
+  [[Vision and Information]] has it. The body sees no ghosts, so gets no glow.
+- **Art** is modelled in code with one stylised shader: ten dressed rooms, an outfit
+  per Body Role and a shape per Ghost Role. No imported models or textures.
+- **Sound** is synthesised by `tools/make_audio.mjs`: two themes, rain, 30 effects.
+  The body hears furniture creak when it is possessed, never the ghost itself.
+
+### Bots
+One to seven NPC players at three difficulties, for solo playtests. They are input
+devices, so every rule applies to them, and as the body they are told only what a
+body may know. `scenes/botsim.tscn` plays them against each other and reports
+possession length, hits and stuck matches.
 
 ### The manor — a floor plan, not an arena
 [[Manor Design]] realised as 10 areas: Library, Dining Room, Study, Conservatory,
@@ -85,11 +96,11 @@ load-bearing**: books fly at `PROJECTILE_Y`, so a table stops them and becomes
 cover while a low sofa blocks the body and lets them pass over.
 
 ### Menus
-Main menu (Play on this screen / Play online / Settings / Quit), an in-match pause
+Main menu (Play against bots / Share this screen / Play online / Settings / Quit), an in-match pause
 menu on `Esc` or gamepad Start, and a settings screen.
 
-**Settings are the balance knobs, not graphics options** — 9 of them, 8 backed by
-`static var` in `tuning.gd`, persisted to `user://settings.cfg`: body drain, ghost
+**Settings are mostly the balance knobs**, after volume, look sensitivity, camera
+distance and lamp shadows. They are backed by `static var` in `tuning.gd`, persisted to `user://settings.cfg`: body drain, ghost
 regen, missed-dodge cooldown, clock slow factor, body time to win, catch-up regen,
 camera tilt, camera height, fullscreen. Each row says what it does to a match and
 whether the number is GDD or GUESS, and shows what it was once you move it. Reset
@@ -158,7 +169,6 @@ Two of the six in [[Game Mode Catalog]]:
 
 | Note says | Build does | Why |
 | --- | --- | --- |
-| [[Vision and Information]]: ghosts see **the body's fragment locations** | Fragments go only to their owner | The simple, safe half of the rule shipped first. Showing the body's set to ghosts is a second visibility channel nobody has needed yet. |
 | [[Game Mode Catalog]]: King Of The Hill = survive *without being hit*, plus a damaging trail | Cumulative body time | The existing win condition already matched the designer's description of what they wanted. The trail is unbuilt. |
 | [[Manor Design]]: mirrors, painting portals | Not built | Body-only fast travel is a whole traversal layer; the floor plan works without it. |
 | [[Lobby and Match Settings]]: difficulty **presets**, player-count scaling | Raw knobs only | The note itself says the presets *are* the balance pass most groups see — worth doing, but after the numbers settle. |
@@ -186,8 +196,6 @@ Two of the six in [[Game Mode Catalog]]:
 - Steam friend invites — see [[#The Steam seam]].
 - The other 14 [[Object Catalog|objects]]; the other 4 [[Game Mode Catalog|modes]].
 - [[Haunted Objects|Haunting]] tiers, the Daylight Timer, mirrors, painting portals.
-- Audio of any kind — which [[Presentation and Audio]] says is *load-bearing* for
-  the information game, not decoration.
 - Reconnection and host migration. **If the host drops, the match ends.**
 - Catch-up regen is implemented but **off** by default, as the scope proposal asks.
 
@@ -224,7 +232,7 @@ Likely next moves, roughly in order of what the design is blocked on:
    precisely so this does not need a code change. `BODY_PASSIVE_DRAIN` sets
    possession length more than anything else; `DODGE_CD_MISSED` is the argument
    [[Balance Concerns]] already wants to have.
-2. **Audio**, because the body's information game is half-built without it.
+2. **Listen to it.** The sound was checked by measurement only, never by ear.
 3. **Difficulty presets** — the note argues the default preset matters more than
    the range of the sliders.
 4. **Steam**, when you can test invites with two accounts.
