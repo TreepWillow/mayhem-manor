@@ -73,6 +73,7 @@ var _client_books := {}               # net id -> MeshInstance3D (client)
 var _frag_markers: Array = []
 
 func _ready() -> void:
+	Sfx.muted = attract
 	is_server = (not Net.is_online) or Net.is_host
 	Net.world = self
 	# One seed from the lobby, so every peer's manor and any randomised match
@@ -100,7 +101,6 @@ func _ready() -> void:
 		_pause.world = self
 		add_child(_pause)
 		Sfx.music("game")
-	Sfx.muted = attract
 	# Nobody starts as the body; the first possession is won, not given.
 	_start_first_possession()
 

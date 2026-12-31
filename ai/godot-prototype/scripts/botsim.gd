@@ -68,6 +68,9 @@ func _ready() -> void:
 	parts.sort()
 	print("ghost time     %s" % ", ".join(parts))
 	print("shots fired    %s" % str(_shots))
+	# Much above 15 and ghosts are flitting between furniture instead of haunting it.
+	print("moved in       %.1f times per ghost per minute" % (
+		60.0 * Sfx.plays.get("possess", 0) / maxf(lengths.reduce(func(a, b): return a + b, 0.0) * Match.bots, 1.0)))
 	print("stuck matches: %d" % stuck)
 	get_tree().quit(1 if stuck > 0 else 0)
 

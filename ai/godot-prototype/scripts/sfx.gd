@@ -14,12 +14,20 @@ var _flat: Array[AudioStreamPlayer] = []
 var _next := 0
 var _next_flat := 0
 var _music: AudioStreamPlayer
-var _heat: AudioStreamPlayer
+var _layers: AudioStreamSynchronized   # base track, and the urgent layer over it
+var _heat_now := 0.0
 var _rain: AudioStreamPlayer
 var _track := ""
 var _want_heat := 0.0
 ## The menu's backdrop match plays silently.
 var muted := false
+
+## How often each sound has been asked for, for tests and for finding sounds
+## that machine-gun.
+var plays := {}
+
+## No speakers to play to: tests and simulations count sounds, nothing more.
+var _silent := DisplayServer.get_name() == "headless"
 
 static var music_volume := 0.8
 static var sfx_volume := 1.0
@@ -32,6 +40,7 @@ func _ready() -> void:
 		p.bus = "SFX"
 		p.unit_size = 5.0
 		p.max_distance = 34.0
+		p.max_db = 0.0           # never louder than recorded, however close
 		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 		p.attenuation_filter_cutoff_hz = 7000.0
 		add_child(p)
@@ -42,7 +51,6 @@ func _ready() -> void:
 		add_child(p)
 		_flat.append(p)
 	_music = _stream_player("Music")
-	_heat = _stream_player("Music")
 	_rain = _stream_player("Ambience")
 
 func _stream_player(bus: String) -> AudioStreamPlayer:
@@ -67,8 +75,8 @@ func _build_buses() -> void:
 	# Telegraphs have to be heard: loud effects push the music down for a moment.
 	var duck := AudioEffectCompressor.new()
 	duck.sidechain = "SFX"
-	duck.threshold = -22.0
-	duck.ratio = 3.5
+	duck.threshold = -20.0
+	duck.ratio = 1.6
 	duck.attack_us = 4000.0
 	duck.release_ms = 260.0
 	AudioServer.add_bus_effect(AudioServer.get_bus_index("Music"), duck)
@@ -91,6 +99,9 @@ func at(id: String, pos: Vector3, db := 0.0, vary := 0.07) -> void:
 	var s := stream(id)
 	if muted or s == null:
 		return
+	plays[id] = plays.get(id, 0) + 1
+	if _silent:
+		return
 	var p := _pool[_next]
 	_next = (_next + 1) % _pool.size()
 	p.stream = s
@@ -102,7 +113,7 @@ func at(id: String, pos: Vector3, db := 0.0, vary := 0.07) -> void:
 ## Play to the player rather than in the room: menus, and things about you.
 func ui(id: String, db := 0.0, vary := 0.0) -> void:
 	var s := stream(id)
-	if s == null:
+	if s == null or _silent:
 		return
 	var p := _flat[_next_flat]
 	_next_flat = (_next_flat + 1) % _flat.size()
@@ -120,7 +131,7 @@ func loop_on(id: String, node: Node3D, db := 0.0) -> AudioStreamPlayer3D:
 	p.volume_db = db
 	p.stream = _looped(id)
 	node.add_child(p)
-	if p.stream != null and not muted:
+	if p.stream != null and not muted and not _silent:
 		p.play(randf() * p.stream.get_length())
 	return p
 
@@ -133,21 +144,27 @@ func _looped(id: String) -> AudioStream:
 ## "menu", "game", or "" for silence. The game track has a second layer, in
 ## sync with the first, that fades up as things get desperate.
 func music(track: String) -> void:
-	if track == _track:
+	if track == _track or _silent:
 		return
 	_track = track
 	_music.stop()
-	_heat.stop()
+	_layers = null
 	_want_heat = 0.0
+	_heat_now = 0.0
 	if track.is_empty():
 		return
 	_music.stream = _looped("music_" + track)
-	_heat.stream = _looped("music_%s_heat" % track)
+	var over := _looped("music_%s_heat" % track)
+	if _music.stream != null and over != null:
+		# One stream holding both, so they cannot drift apart.
+		_layers = AudioStreamSynchronized.new()
+		_layers.stream_count = 2
+		_layers.set_sync_stream(0, _music.stream)
+		_layers.set_sync_stream(1, over)
+		_layers.set_sync_stream_volume(1, -60.0)
+		_music.stream = _layers
 	if _music.stream != null:
 		_music.play()
-	if _heat.stream != null:
-		_heat.volume_db = -60.0
-		_heat.play()
 	if _rain.stream == null:
 		_rain.stream = _looped("rain")
 	if _rain.stream != null and not _rain.playing:
@@ -158,6 +175,21 @@ func heat(amount: float) -> void:
 	_want_heat = clampf(amount, 0.0, 1.0)
 
 func _process(delta: float) -> void:
-	if _heat.playing:
-		var now := db_to_linear(_heat.volume_db)
-		_heat.volume_db = linear_to_db(maxf(move_toward(now, _want_heat, delta * 0.7), 0.0001))
+	if _layers != null and _heat_now != _want_heat:
+		_heat_now = move_toward(_heat_now, _want_heat, delta * 0.7)
+		_layers.set_sync_stream_volume(1, linear_to_db(maxf(_heat_now, 0.001)))
+
+## Let go of everything still sounding, or the engine reports leaks on quit.
+func _exit_tree() -> void:
+	for p in _pool:
+		p.stop()
+		p.stream = null
+	for p in _flat:
+		p.stop()
+		p.stream = null
+	_music.stop()
+	_music.stream = null
+	_rain.stop()
+	_rain.stream = null
+	_layers = null
+	_streams.clear()

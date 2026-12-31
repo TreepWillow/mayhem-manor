@@ -40,6 +40,9 @@ var _run := false
 var _hold_fire := 0.0          # a beat between "I could hit them" and doing it
 var _useless := 0.0            # how long this furniture has had nothing to do
 var _patience := 2.0
+var _promise := 0.0            # how good `target` looked when we chose it
+var _left: Possessable = null  # what we just climbed out of, and for how long
+var _left_for := 0.0           # it stays unattractive
 
 # --- body ---
 var _goal := Vector3.INF
@@ -90,14 +93,22 @@ func _deciding() -> bool:
 # Ghost: get into the right furniture before the body walks past it
 # ---------------------------------------------------------------------------
 
-func _ghost(_delta: float) -> void:
+func _ghost(delta: float) -> void:
 	_forget_body_plans()
+	_left_for -= delta
 	if _deciding() or target == null or not is_instance_valid(target) \
 			or not target.can_possess():
 		target = _pick_target()
 		_run = randf() < skill.run
 	if target == null:
 		_move = Vector3.ZERO
+		return
+	if _promise < 0.2:
+		# Nothing in the body's way is worth sitting in yet. Keep up with it
+		# rather than hopping between boxes it is not going to pass.
+		var ahead := World.flat(_body_at(1.4) - me.global_position)
+		_move = ahead.normalized() if ahead.length() > 2.5 else Vector3.ZERO
+		_want[A_RUN] = _run and ahead.length() > 8.0
 		return
 	var to := World.flat(target.global_position - me.global_position)
 	var gap := to.length() - target.radius
@@ -124,7 +135,10 @@ func _pick_target() -> Possessable:
 		if not is_instance_valid(o) or not o.can_possess():
 			continue
 		var travel := World.flat_dist(me.global_position, o.global_position) / speed
-		var score := _prospects(o, travel + 0.3) * 10.0 - travel * 1.6 + randf() * 1.2
+		var good := _prospects(o, travel + 0.3)
+		if o == _left and _left_for > 0.0:
+			good *= 0.4
+		var score := good * 10.0 - travel * 1.6 + randf() * 1.2
 		for p in world.players:
 			if p != me and p.input is BotInput and p.state == Player.State.GHOST \
 					and (p.input as BotInput).target == o:
@@ -134,6 +148,7 @@ func _pick_target() -> Possessable:
 		if score > best_score:
 			best_score = score
 			best = o
+			_promise = good
 	return best
 
 ## How useful this object will be over the couple of seconds after `from` --
@@ -228,11 +243,15 @@ func _haunt(delta: float) -> void:
 		_useless = 0.0
 	else:
 		_useless += delta
-		if _deciding() and _prospects(o, 0.4) < 0.25:
-			_useless += _patience * 0.5
 	if _useless > _patience and o.can_release():
-		_want[A_CONFIRM] = true
-		_useless = 0.0
+		# Only worth the trip if somewhere else is clearly better than here.
+		var here := _prospects(o, 0.4)
+		_pick_target()
+		if here < 0.1 or _promise > here + 0.2:
+			_want[A_CONFIRM] = true
+			_left = o
+			_left_for = 4.0
+		_useless = _patience * 0.5
 
 ## Aim where the body will be when it lands, give or take this bot's nerves.
 func _shoot(o: Possessable, flight: float) -> void:

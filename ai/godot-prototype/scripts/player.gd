@@ -293,10 +293,12 @@ func _update_avatar(delta: float) -> void:
 		_vel = _vel.lerp((_shown - was) / delta, 1.0 - exp(-12.0 * delta))
 
 	if state != _was_state:
-		if _was_state == State.GHOST and state == State.POSSESSING:
-			Sfx.at("possess", global_position, -2.0)
+		# The body hears furniture creak (that is its warning) but never a ghost.
+		var mine := 0.0 if world.viewer() == self else -9.0
+		if _was_state == State.GHOST and state == State.POSSESSING and not _avatar_hidden():
+			Sfx.at("possess", global_position, mine - 2.0)
 		elif _was_state == State.POSSESSING and state == State.GHOST and not _avatar_hidden():
-			Sfx.at("release", global_position, -5.0)
+			Sfx.at("release", global_position, mine - 5.0)
 		_was_state = state
 
 	# Whoever is looking through the body's eyes sees no ghosts, bots included.

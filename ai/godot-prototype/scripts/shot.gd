@@ -17,6 +17,12 @@ func _ready() -> void:
 		Match.style = "solo"
 		Match.bots = int(OS.get_environment("SHOT_BOTS"))
 		Match.mode = "fragments" if OS.get_environment("SHOT_MODE") == "fragments" else "koth"
+	for v in [["SHOT_MUSIC", "music_volume"], ["SHOT_SFX", "sfx_volume"]]:   # record one part of the mix
+		if not OS.get_environment(v[0]).is_empty():
+			Sfx.set(v[1], float(OS.get_environment(v[0])))
+	Sfx.apply_volumes()
+	if not OS.get_environment("SHOT_SEED").is_empty():
+		seed(int(OS.get_environment("SHOT_SEED")))
 	add_child(load(path).instantiate())
 	_stage(get_child(0), OS.get_environment("SHOT_STAGE"))
 	var out := OS.get_environment("SHOT_OUT")
@@ -38,6 +44,7 @@ func _ready() -> void:
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(out.replace(".png", "_%d.png" % n))
 		n += 1
+	print("sounds: ", Sfx.plays)
 	print("shots: %d  fps: %d" % [n, Engine.get_frames_per_second()])
 	get_tree().quit()
 
@@ -57,6 +64,7 @@ func _cameras(w: World, out: String) -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(out.replace(".png", "_%d.png" % n))
 		n += 1
+	print("sounds: ", Sfx.plays)
 	print("shots: %d  fps: %d" % [n, Engine.get_frames_per_second()])
 	get_tree().quit()
 

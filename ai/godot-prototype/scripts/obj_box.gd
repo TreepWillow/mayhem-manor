@@ -205,12 +205,12 @@ func _animate(delta: float) -> void:
 	if _state != _seen_state:
 		match _state:
 			S.WINDUP:
-				Sfx.at("trunk_open", global_position, 0.0)
+				Sfx.at("trunk_open", global_position, -5.0)
 			S.LUNGE:
-				Sfx.at("trunk_lunge", global_position, 1.0)
+				Sfx.at("trunk_lunge", global_position, -5.0)
 				Fx.burst(world, _home + Vector3(0, 0.15, 0), Color(0.7, 0.62, 0.5, 0.35), 14, 2.2, 0.6, 0.7, 0.3, true)
 			S.RETURN:
-				Sfx.at("trunk_bite", global_position, 2.0)
+				Sfx.at("trunk_bite", global_position, -1.0)
 				world.shake(0.18, global_position)
 				Fx.burst(world, global_position + Vector3(0, 0.15, 0), Color(0.7, 0.62, 0.5, 0.35), 10, 2.0, 0.5, 0.6, 0.3, true)
 		_seen_state = _state
