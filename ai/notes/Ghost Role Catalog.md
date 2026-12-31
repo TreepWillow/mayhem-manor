@@ -8,8 +8,8 @@ status: derived
 
 > [!success] Selectable, as balance knobs
 > All four are pickable in the lobby and locked for the match, applied as numeric
-> modifiers (speed, regen, possession range, damage, dust) because this catalog
-> gives no numbers. The abilities described below are **not** implemented. The
+> modifiers where this catalog gives no numbers. The abilities described below **are**
+> implemented for the Shade, Poltergeist and Wraith. The
 > Banshee is flagged `(!)` in the lobby as the placeholder it is.
 > See [[Implementation Status]].
 

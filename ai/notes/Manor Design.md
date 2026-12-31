@@ -31,7 +31,7 @@ The map is not just walls and doors — several systems move players around:
 | --- | --- |
 | Walls | Block the body; ghosts pass through freely |
 | Doors | Openable, closable, lockable, breakable |
-| Mirrors | **Body-only fast travel** between fixed, colour-paired mirrors |
+| Mirrors | **Fast travel** between fixed, colour-paired mirrors, for the body and, since 2026-12-31, for ghosts too |
 | Painting portals | Teleport the body to a *random* other painting |
 
 Mirror linking means level layout has a second topology laid over the physical one.

@@ -53,14 +53,29 @@ above fixes it; opening the project in the editor once does the same thing.
 
 It stands up a real 4-player match and asserts the design rules directly —
 succession order, the Sanity refund on ejection, carry-in, contact-range
-possession, dodge cooldown asymmetry, the Clock's time scaling. 63 checks.
+possession, dodge cooldown asymmetry, the Clock's time scaling, remapping keys. 73 checks.
 Run it after changing anything in `scripts/`.
 
-Every floor plan, and what every possessable does (78 checks):
+Every floor plan, and what every possessable does (85 checks):
 
 ```bash
 godot --headless --path ai/godot-prototype scenes/maptest.tscn
 ```
+
+What each Ghost Role can do (44 checks): `scenes/powertest.tscn`.
+
+Two more need two processes, like the networking test. `scenes/looptest.tscn` goes
+lobby, match, another match, lobby again, with NPC ghosts. `scenes/feeltest.tscn`
+measures how a guest's screen feels over a pretend internet line:
+
+```bash
+NET_LAG=40,15,2 NET_ROLE=host   godot --headless --path ai/godot-prototype scenes/feeltest.tscn &
+NET_LAG=40,15,2 NET_ROLE=client godot --headless --path ai/godot-prototype scenes/feeltest.tscn
+```
+
+That is 40 ms each way, up to 15 more at random, 2 in 100 lost. `FEEL_SOAK=45` on both
+plays a full house for that long instead and looks for jolts and dropped frames.
+`NET_PORT` lets several run at once.
 
 ---
 
@@ -78,14 +93,20 @@ added if gamepads are connected.
 | Move | `WASD` | Arrows | Left stick |
 | Aim | Mouse | facing direction | Right stick |
 | Dodge *(body)* / Possess *(ghost)* | `Space` | `M` | `A` |
-| Primary ability | Left click | `.` | `X` |
-| Secondary ability | Right click | `,` | `Y` |
-| Run *(leaves dust)* | `Shift` | `/` | Right trigger |
+| First ability | Left click | `.` | `X` or right trigger |
+| Second ability | Right click | `,` | `Y` or left trigger |
+| Rush *(leaves dust)* | `Shift` | `/` | Left stick click or right bumper |
+
+These are the defaults. **Settings > Controls** changes any of them, with a spare for
+each, and the hints on screen always show what is really bound (`scripts/binds.gd`).
+
+Drift into the glass of a mirror to come out of its partner, as the body or as a ghost.
 
 Aim is where the reticle meets the floor, raycast through the camera, so it is
 correct in either view.
 
-`Esc` (or **Start** on any pad) pauses. `R` restarts after a win.
+`Esc` (or **Start** on any pad) pauses. After a win there are buttons to play again; online
+the host can also take everybody back to the lobby.
 
 P2 aims in whatever direction they last moved, since a keyboard player without a
 mouse has no spare axis. It is a compromise, and it is noticeable.
@@ -137,6 +158,9 @@ To measure instead of play:
 SIM_MATCHES=4 SIM_BOTS=4 SIM_SKILL=1 SIM_MODE=koth SIM_MAP=cellars \
   godot --headless --fixed-fps 60 --path ai/godot-prototype scenes/botsim.tscn
 ```
+
+`python3 tools/balance.py` plays dozens at once and compares every role, piece of
+furniture and number of players.
 
 It reports match and possession length, hits, where ghosts spent their time, and whether
 any match got stuck.

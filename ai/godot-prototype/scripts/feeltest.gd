@@ -24,7 +24,9 @@ func _ready() -> void:
 	Net.match_started.connect(func():
 		world = load("res://scenes/main.tscn").instantiate()
 		add_child(world))
-	if host:
+	if OS.has_environment("FEEL_SOAK"):
+		await _soak()
+	elif host:
 		await _host()
 	else:
 		await _client()
@@ -34,6 +36,77 @@ func _ready() -> void:
 
 func _wait(s: float) -> void:
 	await get_tree().create_timer(s, true, false, true).timeout
+
+## FEEL_SOAK=40: that many seconds of a full house, the guest pressing anything.
+func _soak() -> void:
+	var secs := float(OS.get_environment("FEEL_SOAK"))
+	if host:
+		Net.host_lobby("Host")
+		while Net.count() < 2:
+			await _wait(0.05)
+		await _wait(0.6)
+		Net.set_config("bots", 6)
+		Net.set_config("bot_skill", 2)
+		Net.start_match()
+		await _wait(0.5)
+		Tuning.WIN_BODY_SECONDS = 999.0
+		var seen := 0
+		for i in int(secs) + 4:
+			if Net.count() < 2:
+				break
+			if i % 14 == 6:                  # let the guest have a go at being the body
+				for p in world.players:
+					p.damage_dealt = 500.0 if p.peer_id > 1 else 0.0
+				world.eject_body()
+			for p in world.players:         # and to get into something
+				if i % 5 == 3 and p.peer_id > 1 and p.state == Player.State.GHOST:
+					p.global_position = world.objects[0].global_position if world.objects[0].can_possess() else world.objects[1].global_position
+			seen = maxi(seen, var_to_bytes(world._snapshot_for(Net.ordered_ids()[1])).compress(FileAccess.COMPRESSION_DEFLATE).size())
+			await _wait(1.0)
+		print("  biggest update sent: %d bytes, %d exchanges" % [seen, world.exchanges])
+		return
+	await _wait(0.4)
+	Net.join_lobby("127.0.0.1", "Guest")
+	while world == null:
+		await _wait(0.02)
+	var me := world.local_player()
+	me.input.device = PlayerInput.Device.NETWORK
+	await _wait(2.0)
+	var from := Time.get_ticks_usec()
+	var t := from
+	var turn := 0.0
+	var times := []
+	var snaps := []
+	var states := {}
+	var was := Vector3.INF
+	var was_state := -1
+	var roles := Roles.ghost_roles()
+	while Time.get_ticks_usec() - from < secs * 1e6:
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		var ms := (now - t) / 1000.0
+		t = now
+		times.append(ms)
+		turn -= ms / 1000.0
+		if turn <= 0.0:
+			turn = randf_range(0.1, 0.8)
+			var a := randf() * TAU
+			me.input.net_move = Vector3(cos(a), 0, sin(a)) * (0.0 if randf() < 0.15 else 1.0)
+			me.input.net_aim = Vector3(sin(a), 0, cos(a))
+			me.input.net_span = randf() * 8.0
+			me.input.net_buttons = [0, 0, 1, 1, 2, 4, 8, 8][randi() % 8]
+		states[me.state] = true
+		var at := world.host_body.smooth_position() if me.state == Player.State.BODY else me.smooth_position()
+		# Nothing walks this fast. A mirror or Teleport goes further; a stutter does not.
+		var gone := World.flat_dist(at, was) if was != Vector3.INF else 0.0
+		if me.state == was_state and me.state != Player.State.POSSESSING and gone > 0.12 + 16.0 * ms / 1000.0 and gone < NetView.JUMP:
+			snaps.append("%.2f m" % gone)
+		was = at
+		was_state = me.state
+	times.sort()
+	check(snaps.size() <= int(secs / 10.0), "no jolts in %d frames %s" % [times.size(), snaps])
+	check(times[int(times.size() * 0.99)] < 34.0, "frames: typical %.0f ms, 99 in 100 under %.0f, worst %.0f" % [times[times.size() / 2], times[int(times.size() * 0.99)], times[-1]])
+	check(states.size() == 3, "it has been a ghost, furniture and the body")
 
 func _walk(p: Player, secs: float) -> void:
 	p.input.device = PlayerInput.Device.NETWORK

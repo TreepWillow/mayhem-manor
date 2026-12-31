@@ -81,6 +81,28 @@ devices, so every rule applies to them, and as the body they are told only what 
 body may know. `scenes/botsim.tscn` plays them against each other and reports
 possession length, hits and stuck matches.
 
+### Ghost abilities
+The two abilities of each Ghost Role in [[Ghost Role Catalog]] work on the primary and
+secondary buttons while a ghost is not inside anything (`scripts/ghost_power.gd`). The
+bots use them. Cooldowns, charges and the 30 s and 5 s haunts are the designer's; every
+cost, range, damage and duration below is a GUESS.
+
+- **Shade**: *Teleport* to where you point, up to 14 m, 3 s. *Shadow Clone*, 10 Sanity,
+  5 s: wanders for 20 s, rises up for half a second when it finds the body, strikes once.
+  Walks slowly, leaves no dust unless near the body, and loses 2 Sanity/s there.
+- **Poltergeist**: *Haunt* the nearest object, 3 charges, one back every 10 s. *Haunt all
+  near*, 25 Sanity, 10 s. Haunted objects go off once by themselves when the body comes
+  near, at 85% damage, credited to whoever haunted them. Haunts do not run down near any
+  Poltergeist. A haunted Mirror scrambles once.
+- **Wraith**: *Chase*, 1.6x speed for 2.5 s; no cooldown was written, so 8 s. *Manifest*,
+  20 Sanity, 15 s: visible to all and slow for 3 s, then a blast. If the body's dodge blocks
+  one of its attacks, its next hit is 1.5x.
+- **Banshee**: Shriek and Lullaby are names with no effects, so nothing is built. Until
+  they are written it is slightly faster and hits harder.
+
+Read narrowly: "immune to detection" for the Shade covers dust only, because the body has no
+detecting abilities yet. Furniture with a Shade inside still shows that somebody is in there.
+
 ### Maps
 Three, chosen in the solo card or the lobby and described as data in `scripts/maps.gd`:
 **The Old Manor** (10 areas), **The Nursery Wing** (11 areas: two passages with rooms
@@ -99,6 +121,10 @@ open, decided for the build:
 - Dodging lets the body roll past an open portal, and a teleport cannot repeat for 1.6 s.
 - The Piano's shockwave is a ring that travels, so it can be dodged, and walls stop it.
 - Mirror pairs are shown by colour on the corner map, to the body as well as the ghosts.
+- **Ghosts use mirrors too** (designer, 2026-12-31), by drifting into the glass. This replaces
+  "body-only fast travel" in [[Manor Design]]. The body is not shown or told.
+- The Lamp (4) and a Painting's portal (6) now do a little damage, so that using them counts
+  towards who takes the body next.
 
 ### The Old Manor — a floor plan, not an arena
 [[Manor Design]] realised as 10 areas: Library, Dining Room, Study, Conservatory,
@@ -174,9 +200,30 @@ the host leaves, everyone returns to the menu.
 it was 30% slower. Rushing is unchanged at 32% faster and still leaves dust. To watch:
 ghosts have less reason to rush, so the body may see less dust.
 
+**After a match** the host can start another at once or bring everybody back to the lobby,
+and the Steam lobby opens to friends again. The host can seat **NPC ghosts** in empty places,
+choose their temper, and say whether they may ever take the body.
+
+**A guest's screen** (`scripts/net_view.gd`): their own ghost or body moves at once and the
+host corrects it; everything else plays back evenly a few hundredths of a second late. A hit
+on a guest waits for as long as their screen is behind, so a dodge that was in time for them
+counts. On a pretend 40 ms line, key to movement went from 215 ms to 32 ms and unevenness of
+movement from about 40% to 9%.
+
+### Balance
+From several hundred bot matches (`tools/balance.py`); no substitute for people.
+
+- Ghost Roles deal between 84% and 108% of the average damage, Body Roles hold the body
+  between 95% and 107% of the average time.
+- Body time to win is 90 s (was 60). Matches run about 2.5 minutes with 2 players to 7 with 8.
+- Each hit is worth a little less with more than three ghosts and a little more with fewer.
+- The Piano could never hurt anyone: its own case blocked its shockwave. Fixed.
+- Memory Fragments: eight each by default, and each takes 2 s beside it to recover. Instant
+  pickup ended a match in 45 s. "Time to recover a memory" in Settings turns it back to 0.
+
 ### Roles
-All 9 from [[Body Role Catalog]] and [[Ghost Role Catalog]], selectable and locked.
-The notes say what each role is *for* but give **no numbers**, so every modifier is
+All 9 from [[Body Role Catalog]] and [[Ghost Role Catalog]], selectable and locked. Ghost
+Roles have abilities, above. Body Roles still have only modifiers, and every modifier is
 a GUESS and deliberately small — a role should colour how you play, and nothing is
 tuned enough yet for one to decide a match. Modifiers cover move speed, regen,
 drain, possession range, dodge cooldown, dodge i-frames, damage and dust.
@@ -188,7 +235,7 @@ penalty defined (see [[Balance Concerns]]).
 ### Game modes
 Two of the six in [[Game Mode Catalog]]:
 
-- **King of the Hill** — hold the body for a cumulative 60 s. ⚠️ This is the
+- **King of the Hill** — hold the body for a cumulative 90 s. ⚠️ This is the
   catalog's *Timed* / "longest time with body" scoring, **not** its King Of The
   Hill, which additionally requires surviving *without being hit* and lays a
   damaging trail behind the body. That variant is not built; the name in the lobby
@@ -205,20 +252,19 @@ Two of the six in [[Game Mode Catalog]]:
 | Note says | Build does | Why |
 | --- | --- | --- |
 | [[Game Mode Catalog]]: King Of The Hill = survive *without being hit*, plus a damaging trail | Cumulative body time | The existing win condition already matched the designer's description of what they wanted. The trail is unbuilt. |
-| [[Manor Design]]: mirrors, painting portals | Not built | Body-only fast travel is a whole traversal layer; the floor plan works without it. |
 | [[Lobby and Match Settings]]: difficulty **presets**, player-count scaling | Raw knobs only | The note itself says the presets *are* the balance pass most groups see — worth doing, but after the numbers settle. |
-| Roles described by behaviour (Shriek, Lullaby, "sees haunted objects") | Numeric modifiers | No numbers exist in the notes, and two roles are explicitly incomplete. |
+| Body Roles described by behaviour ("sees haunted objects") | Numeric modifiers | Only the Ghost Roles' abilities have been asked for so far. |
 
 ---
 
 ## What is verified
 
-- **60 rule checks** (`scenes/selftest.tscn`, offline, headless). Covers the Sanity
+- **73 rule checks** (`scenes/selftest.tscn`, offline, headless). Covers the Sanity
   economy, succession, carry-in, dodge asymmetry, possession rules, the Clock's
   time scaling, door rules, the shelf magazine, role modifiers, and two checks that
   guard the floor plan itself: that no room is left without something possessable,
   and that a **body-sized probe can reach every room with all four doors shut**.
-- **23 networking checks** across two real processes (`scenes/nettest.tscn`): lobby
+- **39 networking checks** across two real processes (`scenes/nettest.tscn`): lobby
   replication, role sync, match start, a client's input driving its player on the
   host, and — the important ones — that the body's client is **not** sent ghost
   positions, cannot name who is inside a haunted object, and receives only its own
