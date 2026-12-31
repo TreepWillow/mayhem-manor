@@ -94,7 +94,7 @@ func _process(delta: float) -> void:
 	if me == null:
 		return
 	if want_capture:
-		var stick := me.input.look_stick()
+		var stick := me.input.look_stick() / Engine.time_scale      # turning your head is not part of the match
 		yaw -= stick.x * delta * 2.9 * SENSITIVITY
 		pitch = clampf(pitch - stick.y * delta * 2.1 * SENSITIVITY, PITCH_MIN, PITCH_MAX)
 

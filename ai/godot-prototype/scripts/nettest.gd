@@ -103,6 +103,7 @@ func _host() -> void:
 		doll.steer(Vector3(0, 0, 1), 1.0 / 60.0)
 	_first(ObjCandle).destroy()
 	world.dim_left = 5.0
+	Tuning.GAME_SPEED = 0.8
 	await _wait(4.0)
 
 func _client() -> void:
@@ -155,6 +156,7 @@ func _client() -> void:
 	await _wait(4.0)
 	check(doll.position.distance_to(was) > 1.0, "a doll walked by the host moved here too (%.1f m)" % doll.position.distance_to(was))
 	check(_first(ObjCandle) == null, "a candle that melted there is gone here")
+	check(is_equal_approx(Engine.time_scale, 0.8), "the host's game speed applies here")
 	check(world.dim_left > 0.0, "and a snuffed lamp blinds the body here")
 
 func _first(script: Script):

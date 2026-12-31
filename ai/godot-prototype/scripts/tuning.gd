@@ -43,6 +43,11 @@ static var CATCHUP_ENABLED := false       # GDD (deferred)                      
 const CATCHUP_PER_EXCHANGE := 1.0         # GDD
 
 # --- Movement (metres/sec) --------------------------------------------------
+## Multiplies every walk, run and roll: the body, the ghosts and furniture on legs.
+## Attacks keep their own speed. 1.0 was the first build; the designer found it too fast.
+static var MOVE_SPEED := 0.75             # GUESS                                 [settings]
+## The whole match, attacks and cooldowns included. Online, the host's counts.
+static var GAME_SPEED := 1.0              #                                       [settings]
 const BODY_SPEED := 250.0 * S             # GUESS
 const GHOST_WALK_SPEED := 175.0 * S       # GUESS
 const GHOST_RUN_SPEED := 330.0 * S        # GUESS (running leaves dust)

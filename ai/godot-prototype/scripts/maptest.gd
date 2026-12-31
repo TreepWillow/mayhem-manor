@@ -185,7 +185,7 @@ func _nursery_objects() -> void:
 	check(doll.position == from, "a doll cannot move until it is told to walk")
 	doll.primary(Vector3.RIGHT)
 	_run(doll, 1.0, func(): doll.steer(Vector3.LEFT, STEP))
-	check(absf(doll.position.distance_to(from) - Tuning.DOLL_SPEED) < 0.4, "the doll walks (%.1f m in a second)" % doll.position.distance_to(from))
+	check(absf(doll.position.distance_to(from) - Tuning.DOLL_SPEED * Tuning.MOVE_SPEED) < 0.4, "the doll walks (%.1f m in a second)" % doll.position.distance_to(from))
 	_run(doll, 2.2, func(): doll.steer(Vector3.LEFT, STEP))
 	check(doll.position.x >= Tuning.WALL + 0.25, "and is stopped by walls")
 	check(not doll.walking() and not doll.is_ready(), "after 3 s it has to rest")

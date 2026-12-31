@@ -43,7 +43,7 @@ func steer(move: Vector3, delta: float) -> void:
 	var dir := World.flat(move).limit_length(1.0)
 	if dir.length_squared() < 0.01:
 		return
-	position = world.push_out(position + dir * pace * delta, girth)
+	position = world.push_out(position + dir * pace * Tuning.MOVE_SPEED * delta, girth)
 	_face = atan2(dir.x, dir.z)
 
 func _may_move() -> bool:

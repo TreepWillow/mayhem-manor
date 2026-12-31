@@ -344,6 +344,29 @@ func _ready() -> void:
 	check(is_equal_approx(w.time_scale_at(where), 1.0),
 		"destroying the clock took its aura with it")
 
+	print("\n--- the speed settings ---")
+	var runner: Player = w.current_body_player
+	runner.input = PlayerInput.new(PlayerInput.Device.NETWORK)
+	runner.input.net_move = Vector3(1, 0, 0)
+	w.host_body.global_position = Vector3(12, 0, 11)
+	await get_tree().create_timer(1.0).timeout      # let any roll finish
+	var tops := []
+	for m in [1.0, 0.5]:
+		Tuning.MOVE_SPEED = m
+		w.host_body.global_position = Vector3(12, 0, 11)
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		tops.append(w.host_body.velocity.length())
+	check(tops[0] > 1.0 and absf(tops[1] / tops[0] - 0.5) < 0.02, "half movement speed is half as fast (%.1f, %.1f m/s)" % tops)
+	Tuning.MOVE_SPEED = Settings.default_of("move_speed") if Settings.default_of("move_speed") != null else 0.75
+	Tuning.GAME_SPEED = 0.5
+	var t0 := w.elapsed
+	var wall := Time.get_ticks_msec()
+	await get_tree().create_timer(1.0, true, false, true).timeout
+	var ratio := (w.elapsed - t0) / ((Time.get_ticks_msec() - wall) / 1000.0)
+	check(absf(ratio - 0.5) < 0.08, "half game speed runs the match at half pace (%.2f)" % ratio)
+	Tuning.GAME_SPEED = 1.0
+
 	print("\n=====================================")
 	print("  %d checks, %d failures" % [checks, failures])
 	print("=====================================\n")

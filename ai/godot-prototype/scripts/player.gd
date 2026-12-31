@@ -125,7 +125,7 @@ func _tick_ghost(delta: float) -> void:
 
 	var running := input.pressed(PlayerInput.A_RUN)
 	var speed := Tuning.GHOST_RUN_SPEED if running else Tuning.GHOST_WALK_SPEED
-	var vel := input.move_vector() * (speed * ghost_mod("move"))
+	var vel := input.move_vector() * (speed * Tuning.MOVE_SPEED * ghost_mod("move"))
 
 	# Ejection launch decays on top of normal control.
 	if _launch_time > 0.0:

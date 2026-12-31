@@ -198,7 +198,7 @@ func animate(delta: float, speed: float, roll: float, sanity: float) -> void:
 		return
 	_t += delta
 	_flinch = move_toward(_flinch, 0.0, delta * 3.5)
-	var run := clampf(speed / Tuning.BODY_SPEED, 0.0, 1.3)
+	var run := clampf(speed / (Tuning.BODY_SPEED * Tuning.MOVE_SPEED), 0.0, 1.3)
 	_phase += delta * speed * 2.05
 	var sw := sin(_phase)
 	if signf(sw) != _step_side and run > 0.25 and roll < 0.0:

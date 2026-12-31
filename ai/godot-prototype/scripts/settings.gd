@@ -106,6 +106,20 @@ static func text_of(k: Dictionary) -> String:
 static func knobs() -> Array:
 	return [
 		{
+			"key": "move_speed", "label": "Movement speed", "type": "float",
+			"min": 0.4, "max": 1.5, "step": 0.05, "unit": "x",
+			"note": "How fast the body, the ghosts and walking furniture move. Attacks do not change, so slower also means harder to escape.",
+			"getter": func(): return Tuning.MOVE_SPEED,
+			"setter": func(v): Tuning.MOVE_SPEED = v,
+		},
+		{
+			"key": "game_speed", "label": "Game speed", "type": "float",
+			"min": 0.5, "max": 1.5, "step": 0.05, "unit": "x",
+			"note": "The whole match at once: movement, attacks, cooldowns and Sanity. Online, the host's two speeds count for everyone.",
+			"getter": func(): return Tuning.GAME_SPEED,
+			"setter": func(v): Tuning.GAME_SPEED = v,
+		},
+		{
 			"key": "music", "label": "Music", "type": "float",
 			"min": 0.0, "max": 1.0, "step": 0.05, "note": "",
 			"getter": func(): return SfxScript.music_volume,

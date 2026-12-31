@@ -25,7 +25,7 @@ untouched by and separate from `godot-project/`. 53 scripts, ~11,700 lines.
 ```bash
 godot --path ai/godot-prototype                                   # play
 godot --headless --path ai/godot-prototype --import               # FIRST RUN ONLY
-godot --headless --path ai/godot-prototype scenes/selftest.tscn   # 61 rule checks
+godot --headless --path ai/godot-prototype scenes/selftest.tscn   # 63 rule checks
 godot --headless --path ai/godot-prototype scenes/maptest.tscn    # 78 checks: every map, every object
 godot --headless --path ai/godot-prototype scenes/viewtest.tscn   # 17 checks on who may see and hear what
 ```
@@ -119,7 +119,8 @@ cover while a low sofa blocks the body and lets them pass over.
 Main menu (Play against bots / Share this screen / Play online / Settings / Quit), an in-match pause
 menu on `Esc` or gamepad Start, and a settings screen.
 
-**Settings are mostly the balance knobs**, after volume, look sensitivity, camera
+**Settings are mostly the balance knobs**, after movement speed (0.75x since the
+designer found the first build too fast), game speed, volume, look sensitivity, camera
 distance and lamp shadows. They are backed by `static var` in `tuning.gd`, persisted to `user://settings.cfg`: body drain, ghost
 regen, missed-dodge cooldown, clock slow factor, body time to win, catch-up regen,
 camera tilt, camera height, fullscreen. Each row says what it does to a match and

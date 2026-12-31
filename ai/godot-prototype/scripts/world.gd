@@ -230,10 +230,16 @@ func nav_changed() -> void:
 		nav.rebuild()
 
 func _exit_tree() -> void:
+	Engine.time_scale = 1.0          # menus run at their own pace
 	if Net.world == self:
 		Net.world = null
 
+## What the host says the match is running at; only a client listens to it.
+var net_speed := 1.0
+
 func _process(delta: float) -> void:
+	if not attract:
+		Engine.time_scale = Tuning.GAME_SPEED if is_server else net_speed
 	_age_dust(delta)
 	manor.flicker(delta)
 	_tick_presentation(delta)
@@ -241,7 +247,7 @@ func _process(delta: float) -> void:
 		_refresh_fragment_markers()
 	if Net.is_online:
 		if is_server:
-			_snapshot_timer -= delta
+			_snapshot_timer -= delta / Engine.time_scale     # a slow match is not a choppy one
 			if _snapshot_timer <= 0.0:
 				_snapshot_timer = 1.0 / SNAPSHOT_HZ
 				_broadcast()
@@ -558,7 +564,7 @@ func _snapshot_for(peer: int) -> Dictionary:
 		"b": [host_body.global_position.x, host_body.global_position.z,
 			body_idx, host_body.invulnerable()],
 		"p": ps, "o": os, "k": ks, "d": ds, "w": win_idx,
-		"f": fs, "ft": fragment_target, "bf": bfs, "dm": dim_left,
+		"f": fs, "ft": fragment_target, "bf": bfs, "dm": dim_left, "gs": Tuning.GAME_SPEED,
 	}
 
 func _player_for_peer(peer: int) -> Player:
@@ -621,6 +627,7 @@ func apply_snapshot(s: Dictionary) -> void:
 	for d in s.d:
 		spawn_dust(Vector3(d[0], 0.0, d[1]))
 	dim_left = s.get("dm", 0.0)
+	net_speed = clampf(s.get("gs", 1.0), 0.25, 4.0)
 	winner = _player_at(s.w)
 
 func _player_at(idx: int) -> Player:

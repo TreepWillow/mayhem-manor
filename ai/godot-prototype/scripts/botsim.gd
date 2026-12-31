@@ -6,7 +6,7 @@ extends Node
 ##   godot --headless --fixed-fps 60 --path . scenes/botsim.tscn
 ##
 ## SIM_MATCHES (6), SIM_BOTS (4), SIM_SKILL (0-2, 1), SIM_MODE (koth|fragments),
-## SIM_MAP (manor|nursery|cellars)
+## SIM_MAP (manor|nursery|cellars), SIM_MOVE (movement speed)
 ##
 ## Exits non-zero if a match cannot be finished, so it doubles as a soak test.
 
@@ -23,6 +23,7 @@ func _ready() -> void:
 	Match.difficulty = int(_env("SIM_SKILL", "1"))
 	Match.mode = _env("SIM_MODE", "koth")
 	Match.map = _env("SIM_MAP", "manor")
+	Tuning.MOVE_SPEED = float(_env("SIM_MOVE", str(Tuning.MOVE_SPEED)))
 	var matches := int(_env("SIM_MATCHES", "6"))
 	var stuck := 0
 	var lengths: Array = []

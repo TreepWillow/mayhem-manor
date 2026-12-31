@@ -53,7 +53,7 @@ above fixes it; opening the project in the editor once does the same thing.
 
 It stands up a real 4-player match and asserts the design rules directly —
 succession order, the Sanity refund on ejection, carry-in, contact-range
-possession, dodge cooldown asymmetry, the Clock's time scaling. 61 checks.
+possession, dodge cooldown asymmetry, the Clock's time scaling. 63 checks.
 Run it after changing anything in `scripts/`.
 
 Every floor plan, and what every possessable does (78 checks):
@@ -148,13 +148,15 @@ the HUD's fading log stop dead rather than running on behind the overlay.
 
 ### Settings
 
-The first few are comfort: music and effects volume, look sensitivity, camera
+The two speeds come first, then comfort: music and effects volume, look sensitivity, camera
 distance, and lamp shadows (turn those off first if the game runs slowly). The rest
 are the balance numbers a playtest argues about. All apply immediately, including mid-match, and persist to
 `user://settings.cfg`:
 
 | | default | why it is in here |
 | --- | --- | --- |
+| Movement speed | 0.75x | walking, running and rolling for everyone; attacks keep their speed |
+| Game speed | 1.0x | the whole match at once; online, the host's counts for everyone |
 | Body sanity drain | 2.0/sec | sets possession length more than anything else |
 | Ghost regen | 1.0/sec | GDD value; how fast a ghost can try again |
 | Missed-dodge cooldown | 5.0s | GDD says 5, `Balance Concerns` argues ~2 |

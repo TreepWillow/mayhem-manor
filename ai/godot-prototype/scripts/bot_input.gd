@@ -128,7 +128,7 @@ func _body_velocity() -> Vector3:
 	return World.flat(world.host_body.velocity)
 
 func _pick_target() -> Possessable:
-	var speed := Tuning.GHOST_RUN_SPEED * me.ghost_mod("move")
+	var speed := Tuning.GHOST_RUN_SPEED * Tuning.MOVE_SPEED * me.ghost_mod("move")
 	var best: Possessable = null
 	var best_score := -INF
 	for o in world.objects:
@@ -165,7 +165,7 @@ func _body_at(t: float) -> Vector3:
 	var route := world.body_route()
 	if route.size() < 2:
 		return world.host_body.global_position + _body_velocity() * minf(t, 1.2)
-	var left := Tuning.BODY_SPEED * t
+	var left := Tuning.BODY_SPEED * Tuning.MOVE_SPEED * t
 	for i in range(1, route.size()):
 		var leg := World.flat_dist(route[i - 1], route[i])
 		if leg >= left:

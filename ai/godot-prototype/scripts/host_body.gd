@@ -95,9 +95,9 @@ func _physics_process(delta: float) -> void:
 	# --- Movement ------------------------------------------------------------
 	var move_mod := controller.body_mod("move")
 	if _roll_time > 0.0:
-		velocity = _roll_dir * (Tuning.ROLL_SPEED * move_mod)
+		velocity = _roll_dir * (Tuning.ROLL_SPEED * Tuning.MOVE_SPEED * move_mod)
 	else:
-		velocity = input.move_vector() * (Tuning.BODY_SPEED * move_mod)
+		velocity = input.move_vector() * (Tuning.BODY_SPEED * Tuning.MOVE_SPEED * move_mod)
 
 	# move_and_slide works in real delta, so fold the time scale into velocity.
 	var ts := world.time_scale_at(global_position)
