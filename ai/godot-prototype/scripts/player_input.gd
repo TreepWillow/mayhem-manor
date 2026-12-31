@@ -29,6 +29,13 @@ var net_move := Vector3.ZERO
 var net_aim := Vector3.RIGHT
 var net_buttons := 0
 
+## Set by the camera when this player has it to themselves. Movement and aim
+## are then relative to where the camera looks, and a gamepad works alongside
+## the keyboard without choosing one.
+var third_person := false
+var look_yaw := 0.0
+var look_point := Vector3.ZERO
+
 var _held := [false, false, false, false]
 var _prev := [false, false, false, false]
 var _facing := Vector3.RIGHT
@@ -54,6 +61,16 @@ func poll() -> void:
 			_held[A_PRIMARY] = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 			_held[A_SECONDARY] = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 			_held[A_RUN] = Input.is_key_pressed(KEY_SHIFT)
+			if third_person:
+				var pad := _any_pad()
+				if pad >= 0:
+					_held[A_CONFIRM] = _held[A_CONFIRM] or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)
+					_held[A_PRIMARY] = _held[A_PRIMARY] or Input.is_joy_button_pressed(pad, JOY_BUTTON_X) \
+						or Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT) > 0.4
+					_held[A_SECONDARY] = _held[A_SECONDARY] or Input.is_joy_button_pressed(pad, JOY_BUTTON_Y) \
+						or Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT) > 0.4
+					_held[A_RUN] = _held[A_RUN] or Input.is_joy_button_pressed(pad, JOY_BUTTON_LEFT_STICK) \
+						or Input.is_joy_button_pressed(pad, JOY_BUTTON_RIGHT_SHOULDER)
 		Device.KEYBOARD_ARROWS:
 			_held[A_CONFIRM] = Input.is_key_pressed(KEY_M)
 			_held[A_PRIMARY] = Input.is_key_pressed(KEY_PERIOD)
@@ -87,6 +104,14 @@ func move_vector() -> Vector3:
 		Device.KEYBOARD_WASD:
 			v.x = float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
 			v.y = float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))
+			if third_person:
+				var pad := _any_pad()
+				if pad >= 0:
+					var st := Vector2(Input.get_joy_axis(pad, JOY_AXIS_LEFT_X), Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y))
+					if st.length() > 0.22:
+						v += st
+				v = v.limit_length(1.0)
+				return Basis(Vector3.UP, look_yaw) * Vector3(v.x, 0.0, v.y)
 		Device.KEYBOARD_ARROWS:
 			v.x = float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
 			v.y = float(Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_UP))
@@ -107,6 +132,9 @@ func move_vector() -> Vector3:
 func aim_dir(origin: Vector3, cam: Camera3D) -> Vector3:
 	if device == Device.NETWORK:
 		return net_aim
+	if third_person:
+		var to := World.flat(look_point - origin)
+		return to.normalized() if to.length_squared() > 0.01 else _facing
 	match device:
 		Device.KEYBOARD_WASD:
 			var hit: Variant = _mouse_on_floor(cam)
@@ -124,6 +152,17 @@ func aim_dir(origin: Vector3, cam: Camera3D) -> Vector3:
 				return _facing
 			stick = stick.normalized()
 			return Vector3(stick.x, 0.0, stick.y)
+
+static func _any_pad() -> int:
+	var pads := Input.get_connected_joypads()
+	return pads[0] if not pads.is_empty() else -1
+
+func look_stick() -> Vector2:
+	var pad := _any_pad()
+	if pad < 0:
+		return Vector2.ZERO
+	var v := Vector2(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y))
+	return v * v.length() if v.length() > 0.15 else Vector2.ZERO
 
 ## This device's held buttons as a bitmask, for sending to the host.
 func buttons_mask() -> int:

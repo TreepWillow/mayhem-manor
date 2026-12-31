@@ -6,9 +6,7 @@ extends Possessable
 ## Closed-but-unlocked opens when the body walks into it. Locked has to be
 ## broken. Nothing here can seal a route permanently, by design.
 
-const DOOR_COLOR := Color(0.46, 0.33, 0.22)
-const LOCKED_COLOR := Color(0.62, 0.30, 0.26)
-const DOOR_HEIGHT := 1.4
+const DOOR_HEIGHT := 2.26
 
 var open := false
 var locked := false
@@ -21,8 +19,11 @@ var _blocker: StaticBody3D = null
 ## Footprint on the floor, in metres: long across the doorway, thin through it.
 var _size := Vector2(28.0, 118.0) * Tuning.S
 
-var _leaf: MeshInstance3D
-var _frame: MeshInstance3D
+var _vertical := false
+var _hinge: Node3D
+var _seal: Node3D
+var _swing := 0.0
+var _seen := [false, false, false, 0]     # open, locked, broken, hits
 
 ## `span` is the width of the doorway this door fills, in design units, so the
 ## leaf matches the hole the floor plan cut for it.
@@ -30,6 +31,7 @@ func setup_door(p_world: World, pos: Vector3, vertical: bool, span := 118.0) -> 
 	super.setup(p_world, pos)
 	display_name = "Door"
 	radius = 30.0 * Tuning.S
+	_vertical = vertical
 	_size = (Vector2(28.0, span) if vertical else Vector2(span, 28.0)) * Tuning.S
 
 	_blocker = StaticBody3D.new()
@@ -49,16 +51,40 @@ func label_height() -> float:
 	return DOOR_HEIGHT + 0.45
 
 func _build_visual() -> void:
-	_leaf = Vis.box(Vector3(_size.x, DOOR_HEIGHT, _size.y), DOOR_COLOR)
-	_leaf.position.y = DOOR_HEIGHT / 2.0
-	add_child(_leaf)
+	var span := maxf(_size.x, _size.y) - 0.04
+	var turn := Node3D.new()
+	turn.rotation.y = PI / 2.0 if _vertical else 0.0
+	add_child(turn)
+	_hinge = Node3D.new()
+	_hinge.position.x = -span / 2.0
+	turn.add_child(_hinge)
+	var s := Sculpt.new()
+	var c := Vector3(span / 2.0, DOOR_HEIGHT / 2.0, 0)
+	var wood := Manor.OAK * 0.85
+	s.box(Sculpt.WOOD, c, Vector3(span, DOOR_HEIGHT, 0.09), wood, 0.012)
+	for f in [-1.0, 1.0]:
+		for i in 2:
+			for q in [[0.42, 0.55], [1.17, 0.72], [1.87, 0.46]]:
+				s.box(Sculpt.WOOD, Vector3(span * (0.28 + 0.44 * i), q[0], f * 0.05), Vector3(span * 0.34, q[1], 0.03), wood * 1.3, 0.022)
+		s.ball(Sculpt.METAL, Vector3(span - 0.16, 1.02, f * 0.12), Vector3.ONE * 0.05, Manor.BRASS, 12)
+		s.box(Sculpt.METAL, Vector3(span - 0.16, 1.02, f * 0.052), Vector3(0.09, 0.24, 0.014), Manor.BRASS, 0.006)
+		for y in [0.35, 1.9]:
+			s.box(Sculpt.METAL, Vector3(0.16, y, f * 0.05), Vector3(0.32, 0.06, 0.014), Manor.IRON, 0.005)
+	_skin.append(s.node(_hinge))
+	for f in [-1.0, 1.0]:
+		_add_eyes(_hinge, Vector3(span / 2, 1.62, f * 0.075), 0.16, 0.085, 0.0 if f > 0 else PI)
 
-	# Left on the floor when the door is open, so the gap stays readable from
-	# above instead of just becoming empty floor.
-	_frame = Vis.box(Vector3(_size.x, 0.05, _size.y), Color(0.5, 0.4, 0.3, 0.3))
-	_frame.position.y = 0.03
-	_frame.visible = false
-	add_child(_frame)
+	# Locked: a spectral X across the frame that nobody could mistake.
+	_seal = Node3D.new()
+	turn.add_child(_seal)
+	var x := Sculpt.new()
+	for k in [-1.0, 1.0]:
+		for f in [-0.13, 0.13]:
+			x.rod(Sculpt.GLOW, Vector3(-k * span / 2, 0.35, f), Vector3(k * span / 2, 1.95, f), 0.025, Color(0.95, 0.12, 0.10))
+	for f in [-0.14, 0.14]:
+		x.ball(Sculpt.GLOW, Vector3(0, 1.15, f), Vector3(0.13, 0.13, 0.05), Color(0.95, 0.12, 0.10), 14)
+	x.node(_seal, Vector3.ZERO, false)
+	_seal.visible = false
 
 func can_possess() -> bool:
 	return occupant == null and not _broken
@@ -105,20 +131,34 @@ func _process(delta: float) -> void:
 		if cs != null:
 			cs.set_deferred("disabled", passable)
 
-	if _leaf != null:
-		_leaf.visible = not passable
-		Vis.set_color(_leaf, LOCKED_COLOR if locked else DOOR_COLOR)
-	if _frame != null:
-		_frame.visible = passable
-
+	_animate(delta)
 	if _broken:
 		update_common("broken")
 	elif locked:
-		update_common("LOCKED x%d" % (Tuning.DOOR_BREAK_HITS - _break_hits))
+		update_common("LOCKED  %d shoves to break" % (Tuning.DOOR_BREAK_HITS - _break_hits))
 	elif open:
 		update_common("open")
 	else:
 		update_common()
+
+## Sounds and movement, all from state a client is also sent.
+func _animate(delta: float) -> void:
+	if open != _seen[0] and not _broken:
+		Sfx.at("door_open" if open else "door_close", global_position, 0.0)
+	if locked and not _seen[1]:
+		Sfx.at("door_lock", global_position, 2.0)
+	if _broken and not _seen[2]:
+		Sfx.at("wood_break", global_position, 4.0)
+		world.shake(0.4, global_position)
+		Fx.burst(world, global_position + Vector3(0, 1.1, 0), Color(0.55, 0.38, 0.22, 0.7), 40, 5.0, 0.2, 0.9, -8.0, true)
+	elif _break_hits > _seen[3]:
+		Sfx.at("wood_hit", global_position, 2.0)
+		world.shake(0.2, global_position)
+	_seen = [open, locked, _broken, _break_hits]
+	_hinge.visible = not _broken
+	_seal.visible = locked
+	_swing = lerpf(_swing, 1.0 if open else 0.0, 1.0 - exp(-9.0 * delta))
+	_hinge.rotation.y = -_swing * 1.75 + (sin(Time.get_ticks_msec() / 55.0) * 0.012 if is_haunted() else 0.0)
 
 ## The body shoulders the door.
 func on_bumped() -> void:

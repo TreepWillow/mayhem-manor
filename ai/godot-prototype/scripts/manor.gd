@@ -1,0 +1,829 @@
+class_name Manor
+extends RefCounted
+
+## Everything the manor looks like, and nothing about how it plays.
+##
+## World owns the floor plan and the colliders; this dresses them. Each piece of
+## furniture is modelled to sit inside the collider World gave it, so what you
+## can see is what you can bump into.
+##
+## Coordinates arrive in design units, like the plan, and are converted by `du`.
+
+const CEILING := 3.4
+const RAIL := 0.98             # wainscot height
+const DOOR_TOP := 2.3
+
+const WALNUT := Color(0.33, 0.19, 0.11)
+const MAHOGANY := Color(0.40, 0.16, 0.10)
+const OAK := Color(0.52, 0.34, 0.19)
+const EBONY := Color(0.13, 0.09, 0.08)
+const BRASS := Color(0.83, 0.62, 0.28)
+const IRON := Color(0.20, 0.20, 0.23)
+const CREAM := Color(0.90, 0.84, 0.70)
+const WAX := Color(0.95, 0.90, 0.76)
+
+const BOARDS := 0
+const CHECKER := 1
+const LOZENGE := 2
+const PARQUET := 3
+const FLAGS := 4
+
+## Paper and panelling, floor (pattern, two tints, gloss), and how the room is lit.
+const THEME := {
+	"Library": {"paper": Color(0.10, 0.24, 0.17), "panel": WALNUT, "floor": [PARQUET, Color(0.46, 0.28, 0.15), Color(0.24, 0.13, 0.07), 0.7], "light": Color(1.0, 0.72, 0.42), "power": 2.6},
+	"Dining Room": {"paper": Color(0.40, 0.08, 0.11), "panel": MAHOGANY, "floor": [PARQUET, Color(0.42, 0.22, 0.12), Color(0.22, 0.10, 0.06), 0.8], "light": Color(1.0, 0.70, 0.40), "power": 3.0},
+	"Study": {"paper": Color(0.11, 0.17, 0.32), "panel": WALNUT, "floor": [BOARDS, Color(0.40, 0.25, 0.14), Color(0.21, 0.12, 0.07), 0.6], "light": Color(1.0, 0.74, 0.45), "power": 2.3},
+	"Conservatory": {"paper": Color(0.40, 0.52, 0.44), "panel": Color(0.62, 0.70, 0.62), "floor": [FLAGS, Color(0.42, 0.44, 0.40), Color(0.24, 0.28, 0.25), 0.3], "light": Color(0.62, 0.82, 1.0), "power": 2.2},
+	"The Gallery": {"paper": Color(0.27, 0.13, 0.33), "panel": Color(0.22, 0.12, 0.10), "floor": [BOARDS, Color(0.36, 0.19, 0.11), Color(0.18, 0.09, 0.06), 0.8], "light": Color(1.0, 0.68, 0.40), "power": 2.3},
+	"Kitchen": {"paper": Color(0.62, 0.52, 0.34), "panel": Color(0.36, 0.44, 0.42), "floor": [CHECKER, Color(0.66, 0.63, 0.55), Color(0.12, 0.13, 0.15), 0.6], "light": Color(1.0, 0.76, 0.48), "power": 2.8},
+	"Scullery": {"paper": Color(0.44, 0.46, 0.42), "panel": Color(0.30, 0.34, 0.36), "floor": [FLAGS, Color(0.36, 0.36, 0.38), Color(0.20, 0.20, 0.23), 0.3], "light": Color(1.0, 0.80, 0.55), "power": 1.6},
+	"Entrance Hall": {"paper": Color(0.36, 0.22, 0.10), "panel": MAHOGANY, "floor": [LOZENGE, Color(0.72, 0.68, 0.62), Color(0.09, 0.08, 0.11), 1.0], "light": Color(1.0, 0.73, 0.44), "power": 3.2},
+	"Drawing Room": {"paper": Color(0.42, 0.20, 0.30), "panel": Color(0.62, 0.54, 0.44), "floor": [PARQUET, Color(0.50, 0.31, 0.17), Color(0.28, 0.16, 0.09), 0.8], "light": Color(1.0, 0.70, 0.46), "power": 2.4},
+	"Billiard Room": {"paper": Color(0.09, 0.26, 0.24), "panel": EBONY, "floor": [BOARDS, Color(0.34, 0.20, 0.12), Color(0.17, 0.09, 0.06), 0.7], "light": Color(1.0, 0.76, 0.46), "power": 2.4},
+}
+
+var world: World
+var walls: Node3D               # scaled down under the shared-screen camera
+var upper: Node3D               # ceilings, lintels, chandeliers: hidden by it
+var moon: DirectionalLight3D
+var _shell := Sculpt.new()
+var _lintels := Sculpt.new()
+var _decor := Sculpt.new()
+var _lights: Array[OmniLight3D] = []
+var _all: Array[OmniLight3D] = []
+var _fires: Array = []          # [light, base energy, phase]
+var _t := 0.0
+
+static func du(x: float, z: float, y := 0.0) -> Vector3:
+	return Vector3(x * Tuning.S, y, z * Tuning.S)
+
+func _init(p_world: World) -> void:
+	world = p_world
+	walls = Node3D.new()
+	upper = Node3D.new()
+	world.add_child(walls)
+	world.add_child(upper)
+
+func build() -> void:
+	_floors()
+	for r in world.wall_rects:
+		var c: Vector2 = r.get_center()
+		_shell.box(Sculpt.PAINT, du(c.x, c.y, CEILING / 2.0),
+			Vector3(r.size.x * Tuning.S, CEILING, r.size.y * Tuning.S), Color(0.10, 0.07, 0.08), 0.004)
+	for room in World.ROOMS:
+		for side in "NSWE":
+			_dress(room, side)
+	for d in world.doorways:
+		_doorway(d)
+	_windows()
+	_pictures()
+	_sconces()
+	_chandeliers()
+	_fireplace("Library", "W", 280.0)
+	_fireplace("Drawing Room", "E", 785.0)
+	_front_door()
+	_shell.node(walls)
+	_lintels.node(upper)
+	_decor.node(walls)
+	_ceilings()
+	_motes()
+
+# ---------------------------------------------------------------------------
+# Shell
+# ---------------------------------------------------------------------------
+
+func _plane(at: Vector3, size: Vector2, mat: Material, parent: Node3D = null) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = size
+	mi.mesh = pm
+	mi.material_override = mat
+	mi.position = at
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	(parent if parent != null else world as Node3D).add_child(mi)
+	return mi
+
+static func shader_mat(path: String, params := {}) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/%s.gdshader" % path)
+	for k in params:
+		m.set_shader_parameter(k, params[k])
+	return m
+
+func _floors() -> void:
+	var base := Vis.box(Vector3(Tuning.ROOM_W, 0.2, Tuning.ROOM_H), Color(0.05, 0.03, 0.03))
+	base.position = Vector3(Tuning.ROOM_W / 2.0, -0.11, Tuning.ROOM_H / 2.0)
+	world.add_child(base)
+	for r in World.ROOMS:
+		var f: Array = THEME[r.name].floor
+		var c: Vector2 = (r.rect as Rect2).get_center()
+		_plane(du(c.x, c.y), r.rect.size * Tuning.S, shader_mat("floor",
+			{"pattern": f[0], "tint_a": f[1], "tint_b": f[2], "gloss": f[3]}))
+	for d in world.doorways:
+		var c: Vector2 = (d.rect as Rect2).get_center()
+		_plane(du(c.x, c.y), d.rect.size * Tuning.S, shader_mat("floor",
+			{"pattern": BOARDS, "tint_a": Color(0.30, 0.17, 0.10), "tint_b": Color(0.15, 0.08, 0.05), "gloss": 0.6}))
+	var crimson := Color(0.36, 0.04, 0.07)
+	var gold := Color(0.78, 0.56, 0.24)
+	for g in [
+		[230, 195, 6.6, 4.4, Color(0.10, 0.20, 0.14), gold],
+		[680, 190, 10.2, 4.2, crimson, gold],
+		[1055, 185, 4.8, 3.6, Color(0.08, 0.13, 0.30), gold],
+		[800, 442, 37.0, 1.7, crimson, gold],
+		[810, 640, 6.4, 4.0, crimson, gold],
+		[1192, 700, 5.2, 4.2, Color(0.30, 0.14, 0.26), Color(0.85, 0.70, 0.52)],
+		[1460, 705, 4.8, 4.6, Color(0.05, 0.20, 0.18), gold],
+	]:
+		_plane(du(g[0], g[1], 0.012), Vector2(g[2], g[3]), shader_mat("rug",
+			{"size": Vector2(g[2], g[3]), "field": g[4], "trim": g[5]}))
+
+## Position `along` a room's wall, facing into the room: +Z is the way out of the
+## wall, +X runs along it, so decor is all modelled facing the same way.
+static func on_wall(room: String, side: String, along: float) -> Transform3D:
+	var r := Rect2()
+	for q in World.ROOMS:
+		if q.name == room:
+			r = q.rect
+	match side:
+		"N": return Transform3D(Basis.IDENTITY, du(along, r.position.y))
+		"S": return Transform3D(Basis(Vector3.UP, PI), du(along, r.end.y))
+		"W": return Transform3D(Basis(Vector3.UP, PI / 2.0), du(r.position.x, along))
+		_: return Transform3D(Basis(Vector3.UP, -PI / 2.0), du(r.end.x, along))
+
+## Panel and paper every stretch of wall this side of the room actually has.
+func _dress(room: Dictionary, side: String) -> void:
+	var r: Rect2 = room.rect
+	var th: Dictionary = THEME[room.name]
+	var horiz := side == "N" or side == "S"
+	for w in world.wall_rects:
+		var touching := false
+		match side:
+			"N": touching = absf(w.end.y - r.position.y) < 1.0
+			"S": touching = absf(w.position.y - r.end.y) < 1.0
+			"W": touching = absf(w.end.x - r.position.x) < 1.0
+			"E": touching = absf(w.position.x - r.end.x) < 1.0
+		if not touching:
+			continue
+		var a: float = maxf(w.position.x if horiz else w.position.y, r.position.x if horiz else r.position.y)
+		var b: float = minf(w.end.x if horiz else w.end.y, r.end.x if horiz else r.end.y)
+		if b - a < 2.0:
+			continue
+		_panel_run(on_wall(room.name, side, (a + b) / 2.0), (b - a) * Tuning.S, th)
+
+func _panel_run(x: Transform3D, len: float, th: Dictionary) -> void:
+	var s := _shell
+	var panel: Color = th.panel
+	var rot := x.basis
+	var at := func(lx: float, ly: float, lz: float) -> Vector3: return x * Vector3(lx, ly, lz)
+	var kind: int = Sculpt.WOOD if panel.get_luminance() < 0.35 else Sculpt.PAINT
+	s.box(kind, at.call(0, RAIL / 2.0, 0.01), Vector3(len, RAIL, 0.03), panel * 0.8, 0.004, rot)
+	s.box(kind, at.call(0, 0.11, 0.03), Vector3(len, 0.22, 0.06), panel * 0.7, 0.015, rot)
+	s.box(kind, at.call(0, RAIL, 0.04), Vector3(len, 0.07, 0.09), panel * 1.1, 0.02, rot)
+	var n := maxi(int(round(len / 0.85)), 1)
+	var pitch := len / n
+	if pitch > 0.35:
+		for i in n:
+			s.box(kind, at.call(-len / 2.0 + pitch * (i + 0.5), 0.59, 0.025),
+				Vector3(pitch - 0.2, 0.52, 0.04), panel, 0.018, rot)
+	s.sheet(Sculpt.PAPER, at.call(-len / 2.0, RAIL, 0.012), rot.x * len,
+		Vector3.UP * (CEILING - RAIL), rot.z, th.paper, Vector2(x.origin.x + x.origin.z, 0))
+	s.box(kind, at.call(0, CEILING - 0.33, 0.03), Vector3(len, 0.05, 0.05), panel, 0.015, rot)
+	s.box(kind, at.call(0, CEILING - 0.13, 0.04), Vector3(len, 0.14, 0.08), panel * 0.9, 0.03, rot)
+	s.box(kind, at.call(0, CEILING - 0.04, 0.08), Vector3(len, 0.08, 0.16), panel, 0.03, rot)
+
+func _doorway(d: Dictionary) -> void:
+	var r: Rect2 = d.rect
+	var c := r.get_center()
+	var rot := Basis(Vector3.UP, PI / 2.0) if d.vertical else Basis.IDENTITY
+	var span: float = (r.size.y if d.vertical else r.size.x) * Tuning.S
+	var deep: float = (r.size.x if d.vertical else r.size.y) * Tuning.S
+	var o := du(c.x, c.y)
+	for q in [-1.0, 1.0]:
+		_shell.box(Sculpt.WOOD, o + rot * Vector3(q * (span / 2.0 + 0.035), DOOR_TOP / 2.0, 0),
+			Vector3(0.09, DOOR_TOP, deep + 0.02), WALNUT * 1.7, 0.01, rot)
+		for f in [-1.0, 1.0]:
+			_shell.box(Sculpt.WOOD, o + rot * Vector3(q * (span / 2.0 + 0.09), DOOR_TOP / 2.0, f * (deep / 2.0 + 0.04)),
+				Vector3(0.2, DOOR_TOP, 0.08), WALNUT * 1.1, 0.025, rot)
+			_lintels.box(Sculpt.WOOD, o + rot * Vector3(0, DOOR_TOP + 0.1, f * (deep / 2.0 + 0.05)),
+				Vector3(span + 0.44, 0.24, 0.11), WALNUT * 1.1, 0.03, rot)
+			_lintels.box(Sculpt.WOOD, o + rot * Vector3(0, DOOR_TOP + 0.25, f * (deep / 2.0 + 0.07)),
+				Vector3(span + 0.56, 0.07, 0.17), WALNUT, 0.02, rot)
+			# The strip of wall over the door takes the paper of the room it faces.
+			var face := o + rot * Vector3(0, 0, f * (deep / 2.0 + 0.3))
+			var paper: Color = THEME.get(world.room_at(face), THEME["The Gallery"]).paper
+			_lintels.sheet(Sculpt.PAPER, o + rot * Vector3(-span / 2.0, DOOR_TOP, f * (deep / 2.0 + 0.008)),
+				rot.x * span, Vector3.UP * (CEILING - DOOR_TOP), rot.z * f, paper, Vector2(o.x + o.z, 0))
+	_lintels.box(Sculpt.PAINT, o + Vector3(0, (CEILING + DOOR_TOP) / 2.0, 0),
+		Vector3(span, CEILING - DOOR_TOP, deep), Color(0.10, 0.07, 0.08), 0.004, rot)
+
+func _ceilings() -> void:
+	for r in World.ROOMS:
+		var c: Vector2 = (r.rect as Rect2).get_center()
+		var size: Vector2 = r.rect.size * Tuning.S
+		var s := Sculpt.new()
+		var o := du(c.x, c.y, CEILING)
+		s.sheet(Sculpt.PAINT, o + Vector3(-size.x / 2, 0, -size.y / 2), Vector3(size.x, 0, 0),
+			Vector3(0, 0, size.y), Vector3.DOWN, Color(0.34, 0.29, 0.25))
+		var beams := maxi(int(size.x / 2.2), 1)
+		for i in beams:
+			s.box(Sculpt.WOOD, o + Vector3(-size.x / 2 + size.x * (i + 0.5) / beams, -0.09, 0),
+				Vector3(0.22, 0.2, size.y), WALNUT * 0.8, 0.03)
+		# The rose the chandelier hangs from.
+		s.lathe(Sculpt.PAINT, o, [Vector2(0.75, 0.0), Vector2(0.7, -0.05), Vector2(0.45, -0.06),
+			Vector2(0.3, -0.12), Vector2(0.0, -0.14)], Color(0.45, 0.39, 0.32), 20)
+		s.node(upper)
+
+# ---------------------------------------------------------------------------
+# Light
+# ---------------------------------------------------------------------------
+
+func _omni(at: Vector3, col: Color, energy: float, reach: float, shadow: bool, flicker: bool,
+		parent: Node3D = null) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.position = at
+	l.light_color = col
+	l.light_energy = energy
+	l.omni_range = reach
+	l.omni_attenuation = 1.1
+	l.light_size = 0.12
+	l.shadow_enabled = shadow
+	l.shadow_blur = 1.6
+	l.distance_fade_enabled = true
+	l.distance_fade_begin = 24.0
+	l.distance_fade_shadow = 16.0
+	l.distance_fade_length = 6.0
+	(parent if parent != null else world as Node3D).add_child(l)
+	_all.append(l)
+	if shadow:
+		_lights.append(l)
+	if flicker:
+		_fires.append([l, energy, randf() * 50.0])
+	return l
+
+## Rooms at the far end of the house stop costing anything. Not for the shared
+## camera, which is further than that from all of them.
+func set_distance_fade(on: bool) -> void:
+	for l in _all:
+		l.distance_fade_enabled = on
+
+## Fancy lighting off drops every room light's shadow, by far the dearest thing here.
+func set_shadows(on: bool) -> void:
+	for l in _lights:
+		l.shadow_enabled = on
+
+func flicker(delta: float) -> void:
+	_t += delta
+	for f in _fires:
+		var t: float = _t + f[2]
+		f[0].light_energy = f[1] * (0.90 + 0.07 * sin(t * 7.3) * sin(t * 3.1) + 0.05 * sin(t * 17.0))
+
+static var _flame_mat: ShaderMaterial
+static var _flame_mesh: QuadMesh
+static var _halo_mat: ShaderMaterial
+
+static func flame(parent: Node3D, at: Vector3, size := 0.16) -> void:
+	if _flame_mat == null:
+		_flame_mat = shader_mat("flame")
+		_flame_mesh = QuadMesh.new()
+		_flame_mesh.size = Vector2(0.6, 1.0)
+		_flame_mesh.center_offset = Vector3(0, 0.42, 0)
+		_halo_mat = shader_mat("soft")
+	var f := MeshInstance3D.new()
+	f.mesh = _flame_mesh
+	f.material_override = _flame_mat
+	f.position = at
+	f.scale = Vector3.ONE * size
+	f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(f)
+	var h := MeshInstance3D.new()
+	h.mesh = QuadMesh.new()
+	h.material_override = _halo_mat
+	h.position = at + Vector3(0, size * 0.4, 0)
+	h.scale = Vector3.ONE * size * 5.0
+	h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	h.set_instance_shader_parameter("tone", Color(1.0, 0.55, 0.2, 0.20))
+	parent.add_child(h)
+
+func _candle(s: Sculpt, holder: Node3D, at: Vector3, h := 0.16, lit := true) -> void:
+	s.cyl(Sculpt.PAINT, at, 0.022, 0.018, h, WAX, 8)
+	s.cyl(Sculpt.METAL, at - Vector3(0, 0.012, 0), 0.045, 0.05, 0.02, BRASS, 10)
+	if lit:
+		flame(holder, at + Vector3(0, h, 0), 0.13)
+
+func _sconces() -> void:
+	for q in [
+		["The Gallery", "N", 275], ["The Gallery", "N", 480], ["The Gallery", "N", 860],
+		["The Gallery", "N", 1150], ["The Gallery", "N", 1470], ["The Gallery", "S", 260],
+		["The Gallery", "S", 640], ["The Gallery", "S", 1080], ["The Gallery", "S", 1390],
+		["Library", "S", 90], ["Library", "S", 290], ["Dining Room", "S", 545], ["Dining Room", "S", 760],
+		["Study", "S", 960], ["Study", "S", 1140], ["Entrance Hall", "N", 645], ["Entrance Hall", "N", 985],
+		["Drawing Room", "N", 1090], ["Drawing Room", "N", 1290], ["Billiard Room", "N", 1390],
+		["Kitchen", "N", 260], ["Scullery", "N", 445],
+	]:
+		var x := on_wall(q[0], q[1], q[2])
+		var at := x * Vector3(0, 1.75, 0.03)
+		_decor.lathe(Sculpt.METAL, at, [Vector2(0, 0.0), Vector2(0.075, 0.01), Vector2(0.06, 0.03),
+			Vector2(0.03, 0.05), Vector2(0, 0.06)], BRASS, 12, x.basis * Basis(Vector3.RIGHT, PI / 2))
+		for k in [-1.0, 1.0]:
+			var tip := x * Vector3(0.13 * k, 1.8, 0.16)
+			_decor.rod(Sculpt.METAL, at + x.basis.z * 0.04, x * Vector3(0.13 * k, 1.72, 0.16), 0.012, BRASS)
+			_decor.rod(Sculpt.METAL, x * Vector3(0.13 * k, 1.72, 0.16), tip, 0.012, BRASS)
+			_candle(_decor, walls, tip, 0.12)
+
+func _chandeliers() -> void:
+	for q in [["Library", 230, 195], ["Dining Room", 600, 190], ["Dining Room", 760, 190],
+			["Study", 1055, 185], ["Conservatory", 1395, 195], ["The Gallery", 130, 442],
+			["The Gallery", 440, 442], ["The Gallery", 800, 442], ["The Gallery", 1120, 442],
+			["The Gallery", 1450, 442], ["Kitchen", 235, 700], ["Scullery", 490, 700],
+			["Entrance Hall", 810, 640], ["Drawing Room", 1192, 700], ["Billiard Room", 1460, 705]]:
+		var th: Dictionary = THEME[q[0]]
+		var at := du(q[1], q[2])
+		var big: bool = q[0] != "The Gallery" and q[0] != "Scullery"
+		var r := 0.52 if big else 0.32
+		var y := 2.62
+		var s := Sculpt.new()
+		s.rod(Sculpt.METAL, at + Vector3(0, y, 0), at + Vector3(0, CEILING - 0.1, 0), 0.012, IRON)
+		s.lathe(Sculpt.METAL, at + Vector3(0, y - 0.16, 0), [Vector2(0, 0), Vector2(0.05, 0.03), Vector2(0.03, 0.08),
+			Vector2(0.09, 0.15), Vector2(0.04, 0.24), Vector2(0.06, 0.3), Vector2(0, 0.34)], BRASS, 12)
+		var arms := 6 if big else 4
+		for i in arms:
+			var dir := Vector3(sin(TAU * i / arms), 0, cos(TAU * i / arms))
+			var tip := at + dir * r + Vector3(0, y, 0)
+			s.rod(Sculpt.METAL, at + Vector3(0, y - 0.05, 0), at + dir * r * 0.6 + Vector3(0, y - 0.13, 0), 0.013, BRASS)
+			s.rod(Sculpt.METAL, at + dir * r * 0.6 + Vector3(0, y - 0.13, 0), tip, 0.013, BRASS)
+			_candle(s, upper, tip, 0.13)
+		s.node(upper, Vector3.ZERO, false)
+		var share := 0.62 if q[0] == "Dining Room" else 1.0
+		_omni(at + Vector3(0, y - 0.35, 0), th.light, th.power * share, 8.5 if big else 6.0, true, true)
+
+func _motes() -> void:
+	var p := GPUParticles3D.new()
+	p.amount = 420
+	p.lifetime = 14.0
+	p.preprocess = 14.0
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	m.emission_box_extents = Vector3(Tuning.ROOM_W / 2, 1.4, Tuning.ROOM_H / 2)
+	m.gravity = Vector3.ZERO
+	m.initial_velocity_min = 0.02
+	m.initial_velocity_max = 0.10
+	m.spread = 180.0
+	m.scale_min = 0.5
+	m.scale_max = 1.6
+	p.process_material = m
+	var q := QuadMesh.new()
+	q.size = Vector2(0.03, 0.03)
+	q.material = shader_mat("soft")
+	(q.material as ShaderMaterial).set_shader_parameter("tone", Color(1, 0.85, 0.6, 0.5))
+	p.draw_pass_1 = q
+	p.position = Vector3(Tuning.ROOM_W / 2, 1.6, Tuning.ROOM_H / 2)
+	p.visibility_aabb = AABB(Vector3(-22, -2, -13), Vector3(44, 5, 26))
+	world.add_child(p)
+
+# ---------------------------------------------------------------------------
+# Walls: windows, pictures, fireplaces, the front door
+# ---------------------------------------------------------------------------
+
+func _windows() -> void:
+	for q in [
+		["Library", "N", 205, 1.1], ["Dining Room", "N", 620, 1.1], ["Dining Room", "N", 710, 1.1],
+		["Study", "N", 1080, 1.1], ["Conservatory", "N", 1310, 1.9], ["Conservatory", "N", 1400, 1.9],
+		["Conservatory", "N", 1490, 1.9], ["Conservatory", "E", 110, 1.9], ["Conservatory", "E", 210, 1.9],
+		["The Gallery", "W", 442, 1.1], ["Kitchen", "S", 200, 1.1], ["Kitchen", "S", 310, 1.1],
+		["Scullery", "S", 490, 0.9], ["Entrance Hall", "S", 975, 1.1], ["Drawing Room", "S", 1135, 1.1],
+		["Billiard Room", "S", 1465, 1.1], ["Billiard Room", "E", 780, 1.1],
+	]:
+		_window(on_wall(q[0], q[1], q[2]), q[3], q[0] != "Conservatory" and q[0] != "Kitchen" and q[0] != "Scullery",
+			(THEME[q[0]].paper as Color))
+
+func _window(x: Transform3D, w: float, curtains: bool, tone: Color) -> void:
+	var s := _decor
+	var rot := x.basis
+	var lo := 0.85
+	var hi := 2.85
+	var h := hi - lo
+	var mid := (lo + hi) / 2.0
+	# Night outside: a deep blue pane that glows a little, brighter towards the moon.
+	s.box(Sculpt.GLOW, x * Vector3(0, mid, 0.02), Vector3(w, h, 0.02), Color(0.16, 0.24, 0.44), 0.002, rot)
+	s.ball(Sculpt.GLOW, x * Vector3(w * 0.2, hi - 0.45, 0.028), Vector3(0.13, 0.13, 0.008), Color(0.75, 0.82, 0.95), 14, rot)
+	for k in [-1.0, 0.0, 1.0]:
+		s.box(Sculpt.WOOD, x * Vector3(k * w / 2, mid, 0.05), Vector3(0.09 if k != 0.0 else 0.045, h + 0.1, 0.09), CREAM * 0.7, 0.012, rot)
+	for i in 5:
+		var edge := i == 0 or i == 4
+		s.box(Sculpt.WOOD, x * Vector3(0, lo + h * i / 4.0, 0.05), Vector3(w + 0.1, 0.10 if edge else 0.035, 0.10 if edge else 0.06), CREAM * 0.7, 0.012, rot)
+	s.box(Sculpt.WOOD, x * Vector3(0, lo - 0.05, 0.11), Vector3(w + 0.3, 0.06, 0.2), CREAM * 0.75, 0.02, rot)
+	if curtains:
+		var cloth := (tone * 1.5).lerp(Color(0.45, 0.08, 0.1), 0.35)
+		cloth.a = 1.0
+		s.rod(Sculpt.METAL, x * Vector3(-w / 2 - 0.4, hi + 0.12, 0.13), x * Vector3(w / 2 + 0.4, hi + 0.12, 0.13), 0.018, BRASS)
+		for k in [-1.0, 1.0]:
+			for f in 5:
+				# Folds: overlapping tapering columns, gathered at the waist.
+				var fx: float = k * (w / 2 + 0.28 - f * 0.085)
+				s.lathe(Sculpt.CLOTH, x * Vector3(fx, 0.12, 0.11 + 0.02 * (f % 2)), [Vector2(0.07, 0.0), Vector2(0.06, 0.6),
+					Vector2(0.035, 1.05), Vector2(0.05, 1.5), Vector2(0.062, hi - 0.02)], cloth * (0.9 + 0.1 * (f % 2)), 8)
+	var patch := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(w * 1.15, 2.1)
+	patch.mesh = pm
+	patch.material_override = shader_mat("moonlight")
+	patch.transform = x * Transform3D(Basis.IDENTITY, Vector3(0, 0.022, 1.35))
+	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(patch)
+	var glow := _omni(x * Vector3(0, 1.8, 0.7), Color(0.42, 0.56, 1.0), 0.55, 3.6, false, false)
+	glow.light_specular = 0.3
+
+func _pictures() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7                       # the same ancestors hang here every night
+	for q in [
+		["Library", "W", 120, 0.8, 1.0], ["Library", "E", 290, 0.7, 0.9], ["Dining Room", "W", 290, 0.8, 1.0],
+		["Dining Room", "E", 120, 1.2, 0.9], ["Dining Room", "S", 490, 0.7, 0.9], ["Dining Room", "S", 840, 0.7, 0.9],
+		["Study", "W", 110, 0.8, 1.0], ["Study", "E", 290, 0.7, 0.9],
+		["The Gallery", "N", 85, 0.7, 0.9], ["The Gallery", "N", 375, 1.2, 0.9], ["The Gallery", "N", 545, 0.7, 0.9],
+		["The Gallery", "N", 930, 0.9, 1.1], ["The Gallery", "N", 1210, 0.8, 1.0], ["The Gallery", "S", 330, 0.8, 1.0],
+		["The Gallery", "S", 410, 0.7, 0.9], ["The Gallery", "S", 1020, 0.8, 1.0], ["The Gallery", "S", 1310, 1.1, 0.85],
+		["Entrance Hall", "E", 740, 0.9, 1.1], ["Entrance Hall", "W", 690, 0.8, 1.0], ["Entrance Hall", "N", 820, 0.8, 1.0],
+		["Drawing Room", "W", 750, 0.9, 1.1], ["Billiard Room", "W", 800, 0.8, 1.0], ["Billiard Room", "E", 640, 1.2, 0.85],
+	]:
+		_portrait(on_wall(q[0], q[1], q[2]), q[3], q[4], 1.85, rng)
+	_portrait(on_wall("Entrance Hall", "S", 810), 1.7, 1.25, 2.55, rng)
+
+func _portrait(x: Transform3D, w: float, h: float, y: float, rng: RandomNumberGenerator) -> void:
+	var s := _decor
+	var rot := x.basis
+	var gilt := BRASS * rng.randf_range(0.75, 1.0)
+	s.box(Sculpt.PAINT, x * Vector3(0, y, 0.03), Vector3(w, h, 0.04), Color.from_hsv(rng.randf(), 0.45, 0.13), 0.004, rot)
+	for k in [-1.0, 1.0]:
+		s.box(Sculpt.METAL, x * Vector3(k * w / 2, y, 0.05), Vector3(0.09, h + 0.09, 0.08), gilt, 0.03, rot)
+		s.box(Sculpt.METAL, x * Vector3(0, y + k * h / 2, 0.05), Vector3(w + 0.09, 0.09, 0.08), gilt, 0.03, rot)
+		for j in [-1.0, 1.0]:
+			s.ball(Sculpt.METAL, x * Vector3(k * w / 2, y + j * h / 2, 0.08), Vector3(0.07, 0.07, 0.035), gilt, 10, rot)
+	if w > h:
+		# A landscape: hills, a moon, and this house, small.
+		var sky := Color(0.22, 0.24, 0.34)
+		s.box(Sculpt.PAINT, x * Vector3(0, y + h * 0.12, 0.052), Vector3(w - 0.06, h * 0.72, 0.004), sky, 0.001, rot)
+		s.ball(Sculpt.PAINT, x * Vector3(w * 0.27, y + h * 0.3, 0.055), Vector3(0.07, 0.07, 0.006), CREAM, 12, rot)
+		s.ball(Sculpt.PAINT, x * Vector3(-w * 0.2, y - h * 0.32, 0.054), Vector3(w * 0.28, h * 0.18, 0.01), Color(0.10, 0.15, 0.10), 14, rot)
+		s.ball(Sculpt.PAINT, x * Vector3(w * 0.2, y - h * 0.36, 0.056), Vector3(w * 0.28, h * 0.13, 0.01), Color(0.07, 0.10, 0.08), 14, rot)
+		s.box(Sculpt.PAINT, x * Vector3(-w * 0.18, y - h * 0.06, 0.056), Vector3(0.2, 0.16, 0.012), Color(0.05, 0.04, 0.07), 0.002, rot)
+		s.box(Sculpt.GLOW, x * Vector3(-w * 0.15, y - h * 0.06, 0.064), Vector3(0.022, 0.03, 0.004), Color(0.8, 0.5, 0.15), 0.001, rot)
+		return
+	var skin := Color(0.66, 0.60, 0.50).lerp(Color(0.42, 0.50, 0.46), rng.randf())
+	var coat := Color.from_hsv(rng.randf(), 0.5, 0.18)
+	var k2 := minf(w, h * 0.8)
+	s.ball(Sculpt.PAINT, x * Vector3(0, y - h * 0.36, 0.055), Vector3(k2 * 0.36, h * 0.2, 0.02), coat, 14, rot)
+	s.ball(Sculpt.PAINT, x * Vector3(0, y + 0.02, 0.06), Vector3(k2 * 0.17, h * 0.2, 0.025), skin, 14, rot)
+	s.ball(Sculpt.PAINT, x * Vector3(0, y + h * 0.16, 0.06), Vector3(k2 * 0.2, h * 0.11, 0.028), Color.from_hsv(0.08, 0.4, rng.randf_range(0.05, 0.5)), 12, rot)
+	s.box(Sculpt.PAINT, x * Vector3(0, y - h * 0.2, 0.07), Vector3(k2 * 0.16, h * 0.05, 0.02), CREAM, 0.008, rot)
+	for e in [-1.0, 1.0]:
+		s.ball(Sculpt.GLOW, x * Vector3(e * k2 * 0.065, y + h * 0.05, 0.086), Vector3(0.013, 0.010, 0.006), Color(0.9, 0.75, 0.3), 8, rot)
+	if rng.randf() < 0.5:
+		s.box(Sculpt.PAINT, x * Vector3(0, y - h * 0.055, 0.086), Vector3(k2 * 0.16, 0.022, 0.012), Color(0.12, 0.08, 0.06), 0.006, rot)
+
+func _fireplace(room: String, side: String, along: float) -> void:
+	var x := on_wall(room, side, along)
+	var rot := x.basis
+	var s := _decor
+	var stone := Color(0.50, 0.46, 0.44)
+	for k in [-1.0, 1.0]:
+		s.box(Sculpt.MARBLE, x * Vector3(k * 0.82, 0.6, 0.15), Vector3(0.32, 1.2, 0.3), stone, 0.03, rot)
+		s.box(Sculpt.MARBLE, x * Vector3(k * 0.82, 0.08, 0.16), Vector3(0.4, 0.16, 0.34), stone * 0.9, 0.02, rot)
+		s.ball(Sculpt.MARBLE, x * Vector3(k * 0.82, 1.02, 0.31), Vector3(0.09, 0.12, 0.04), stone * 1.1, 10, rot)
+	s.box(Sculpt.MARBLE, x * Vector3(0, 1.17, 0.15), Vector3(1.96, 0.28, 0.3), stone, 0.03, rot)
+	s.box(Sculpt.MARBLE, x * Vector3(0, 1.35, 0.16), Vector3(2.16, 0.09, 0.40), stone * 1.05, 0.025, rot)
+	s.box(Sculpt.PAINT, x * Vector3(0, 0.55, 0.04), Vector3(1.34, 1.1, 0.04), Color(0.03, 0.025, 0.025), 0.004, rot)
+	s.box(Sculpt.PAINT, x * Vector3(0, 0.03, 0.2), Vector3(1.34, 0.06, 0.36), Color(0.07, 0.06, 0.06), 0.01, rot)
+	for i in 3:
+		s.rod(Sculpt.WOOD, x * Vector3(-0.38, 0.12 + 0.07 * (i % 2), 0.10 + 0.07 * i), x * Vector3(0.38, 0.14 + 0.07 * ((i + 1) % 2), 0.12 + 0.05 * i), 0.055, Color(0.10, 0.06, 0.04))
+	s.box(Sculpt.GLOW, x * Vector3(0, 0.1, 0.16), Vector3(0.7, 0.05, 0.2), Color(0.55, 0.12, 0.02), 0.02, rot)
+	# On the mantel: candles, a skull, somebody's urn.
+	_candle(s, walls, x * Vector3(-0.85, 1.4, 0.17), 0.2)
+	_candle(s, walls, x * Vector3(0.85, 1.4, 0.17), 0.14)
+	s.ball(Sculpt.PAINT, x * Vector3(-0.4, 1.49, 0.18), Vector3(0.085, 0.085, 0.10), CREAM, 12, rot)
+	for e in [-1.0, 1.0]:
+		s.ball(Sculpt.PAINT, x * Vector3(-0.4 + e * 0.033, 1.49, 0.265), Vector3(0.023, 0.026, 0.02), Color(0.03, 0.02, 0.02), 8, rot)
+	s.lathe(Sculpt.METAL, x * Vector3(0.4, 1.4, 0.17), [Vector2(0.05, 0), Vector2(0.03, 0.04), Vector2(0.10, 0.15),
+		Vector2(0.06, 0.25), Vector2(0.08, 0.27), Vector2(0.02, 0.33), Vector2(0, 0.35)], BRASS, 12)
+	_portrait(x, 0.95, 1.15, 2.3, _seeded(int(along)))
+	var f := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 0.85)
+	qm.center_offset = Vector3(0, 0.42, 0)
+	f.mesh = qm
+	f.material_override = shader_mat("flame", {"wide": 2.0})
+	f.position = x * Vector3(0, 0.1, 0.17)
+	f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	walls.add_child(f)
+	_omni(x * Vector3(0, 0.55, 0.75), Color(1.0, 0.42, 0.14), 2.4, 5.5, true, true)
+
+static func _seeded(n: int) -> RandomNumberGenerator:
+	var r := RandomNumberGenerator.new()
+	r.seed = n
+	return r
+
+func _front_door() -> void:
+	var x := on_wall("Entrance Hall", "S", 640)
+	var rot := x.basis
+	var s := _decor
+	for k in [-1.0, 1.0]:
+		s.box(Sculpt.WOOD, x * Vector3(k * 0.56, 1.2, 0.06), Vector3(1.1, 2.4, 0.09), MAHOGANY, 0.015, rot)
+		for j in 3:
+			s.box(Sculpt.WOOD, x * Vector3(k * 0.56, 0.5 + j * 0.72, 0.11), Vector3(0.74, 0.54, 0.05), MAHOGANY * 1.25, 0.025, rot)
+		s.box(Sculpt.WOOD, x * Vector3(k * 1.24, 1.3, 0.1), Vector3(0.24, 2.6, 0.2), WALNUT, 0.03, rot)
+		s.ball(Sculpt.METAL, x * Vector3(k * 0.12, 1.1, 0.17), Vector3(0.05, 0.05, 0.05), BRASS, 12)
+		s.lathe(Sculpt.METAL, x * Vector3(k * 0.56, 1.55, 0.14), [Vector2(0.06, 0), Vector2(0.085, 0.015), Vector2(0.11, 0),
+			Vector2(0.085, -0.015), Vector2(0.06, 0)], BRASS, 14, rot * Basis(Vector3.RIGHT, PI / 2))
+	s.box(Sculpt.WOOD, x * Vector3(0, 2.68, 0.12), Vector3(2.9, 0.22, 0.28), WALNUT, 0.04, rot)
+
+# ---------------------------------------------------------------------------
+# Furniture: each modelled to fill the collider it stands in
+# ---------------------------------------------------------------------------
+
+func furnish(id: String, r: Rect2) -> void:
+	var c := r.get_center()
+	var w := r.size.x * Tuning.S
+	var d := r.size.y * Tuning.S
+	var n := Node3D.new()
+	n.position = du(c.x, c.y)
+	world.add_child(n)
+	var s := Sculpt.new()
+	match id:
+		"library_table": _library_table(s, n, w, d)
+		"dining_table": _dining_table(s, n, w, d)
+		"desk": _desk(s, n, w, d)
+		"planter": _planter(s, n, w, d)
+		"counter": _counter(s, n, w, d)
+		"island": _island(s, n, w, d)
+		"stairs": _stairs(s, n, w, d)
+		"hall_table": _hall_table(s, n, w, d)
+		"sofa_n": _sofa(s, w, d, 1.0)
+		"sofa_s": _sofa(s, w, d, -1.0)
+		"billiards": _billiards(s, w, d)
+		_: return                      # a collider dressed elsewhere: the hearths
+	s.node(n)
+
+func _table(s: Sculpt, w: float, d: float, h: float, col: Color, legs := 2) -> void:
+	s.box(Sculpt.WOOD, Vector3(0, h - 0.035, 0), Vector3(w, 0.07, d), col, 0.02)
+	s.box(Sculpt.WOOD, Vector3(0, h - 0.13, 0), Vector3(w - 0.24, 0.14, d - 0.24), col * 0.8, 0.01)
+	for i in legs:
+		for k in [-1.0, 1.0]:
+			s.turned(Sculpt.WOOD, Vector3(lerpf(-w / 2 + 0.16, w / 2 - 0.16, i / float(legs - 1)), 0, k * (d / 2 - 0.16)),
+				h - 0.1, 0.075, col * 0.85)
+
+func _chair(s: Sculpt, at: Vector3, yaw: float, wood: Color, seat: Color) -> void:
+	var r := Basis(Vector3.UP, yaw)
+	s.box(Sculpt.WOOD, at + Vector3(0, 0.42, 0), Vector3(0.44, 0.05, 0.42), wood, 0.015, r)
+	s.box(Sculpt.CLOTH, at + Vector3(0, 0.47, 0), Vector3(0.38, 0.07, 0.36), seat, 0.03, r)
+	for a in [-1.0, 1.0]:
+		s.rod(Sculpt.WOOD, at + r * Vector3(a * 0.18, 0, 0.17), at + r * Vector3(a * 0.18, 0.42, 0.17), 0.022, wood)
+		s.rod(Sculpt.WOOD, at + r * Vector3(a * 0.19, 0, -0.22), at + r * Vector3(a * 0.19, 1.12, -0.24), 0.024, wood)
+		s.ball(Sculpt.WOOD, at + r * Vector3(a * 0.19, 1.15, -0.24), Vector3(0.035, 0.045, 0.035), wood, 8)
+	s.box(Sculpt.CLOTH, at + r * Vector3(0, 0.82, -0.22), Vector3(0.32, 0.4, 0.05), seat, 0.02, r)
+	s.box(Sculpt.WOOD, at + r * Vector3(0, 1.08, -0.235), Vector3(0.42, 0.09, 0.05), wood, 0.02, r)
+
+func _book_pile(s: Sculpt, at: Vector3, n: int, rng: RandomNumberGenerator) -> void:
+	var y := at.y
+	for i in n:
+		var h := rng.randf_range(0.03, 0.06)
+		var r := Basis(Vector3.UP, rng.randf_range(-0.5, 0.5))
+		var col := Color.from_hsv(rng.randf(), 0.6, rng.randf_range(0.2, 0.45))
+		s.box(Sculpt.PAINT, Vector3(at.x, y + h / 2, at.z), Vector3(0.26, h, 0.19), col, 0.006, r)
+		s.box(Sculpt.PAINT, Vector3(at.x, y + h / 2, at.z) + r * Vector3(0.012, 0, 0), Vector3(0.25, h * 0.7, 0.194), CREAM, 0.002, r)
+		y += h
+
+func _lamp(s: Sculpt, n: Node3D, at: Vector3, shade: Color) -> void:
+	s.lathe(Sculpt.METAL, at, [Vector2(0.09, 0), Vector2(0.08, 0.02), Vector2(0.02, 0.04), Vector2(0.015, 0.28)], BRASS, 12)
+	s.lathe(Sculpt.GLOW, at + Vector3(0, 0.27, 0), [Vector2(0.15, 0), Vector2(0.13, 0.07), Vector2(0.05, 0.12), Vector2(0, 0.125)], shade, 14)
+	_omni(at + Vector3(0, 0.2, 0), shade.lerp(Color(1, 0.8, 0.5), 0.6), 0.8, 2.6, false, true, n)
+
+func _library_table(s: Sculpt, n: Node3D, w: float, d: float) -> void:
+	var rng := _seeded(3)
+	_table(s, w - 0.1, 1.3, 0.78, WALNUT, 3)
+	for i in 3:
+		for k in [-1.0, 1.0]:
+			_chair(s, Vector3(-1.35 + 1.35 * i, 0, k * (d / 2 - 0.28)), 0.0 if k < 0 else PI, WALNUT, Color(0.10, 0.28, 0.18))
+	_lamp(s, n, Vector3(-0.8, 0.78, 0), Color(0.12, 0.55, 0.28))
+	_lamp(s, n, Vector3(1.1, 0.78, 0), Color(0.12, 0.55, 0.28))
+	_book_pile(s, Vector3(-1.7, 0.78, 0.25), 5, rng)
+	_book_pile(s, Vector3(0.35, 0.78, -0.35), 3, rng)
+	_book_pile(s, Vector3(1.8, 0.78, -0.2), 6, rng)
+	for k in [-1.0, 1.0]:       # an open book
+		s.box(Sculpt.PAINT, Vector3(0.1 + k * 0.11, 0.80, 0.32), Vector3(0.21, 0.025, 0.28), CREAM, 0.008, Basis(Vector3.BACK, k * 0.12))
+	s.ball(Sculpt.PAINT, Vector3(-0.15, 1.02, -0.1), Vector3(0.16, 0.16, 0.16), Color(0.25, 0.42, 0.48), 16)
+	s.lathe(Sculpt.METAL, Vector3(-0.15, 0.78, -0.1), [Vector2(0.1, 0), Vector2(0.03, 0.03), Vector2(0.02, 0.08)], BRASS, 12)
+
+func _dining_table(s: Sculpt, n: Node3D, w: float, d: float) -> void:
+	_table(s, w - 0.3, 1.1, 0.78, MAHOGANY, 4)
+	s.box(Sculpt.CLOTH, Vector3(0, 0.787, 0), Vector3(w - 0.9, 0.012, 0.42), Color(0.72, 0.66, 0.56), 0.004)
+	for i in 7:
+		var x := lerpf(-w / 2 + 0.75, w / 2 - 0.75, i / 6.0)
+		for k in [-1.0, 1.0]:
+			_chair(s, Vector3(x, 0, k * (d / 2 - 0.27)), 0.0 if k < 0 else PI, MAHOGANY, Color(0.45, 0.07, 0.10))
+			s.lathe(Sculpt.PAINT, Vector3(x, 0.785, k * 0.38), [Vector2(0, 0.004), Vector2(0.08, 0.004), Vector2(0.13, 0.022), Vector2(0.125, 0.028), Vector2(0.075, 0.012), Vector2(0, 0.012)], CREAM, 14)
+			s.lathe(Sculpt.METAL, Vector3(x + 0.19, 0.785, k * 0.30), [Vector2(0.035, 0), Vector2(0.008, 0.012), Vector2(0.008, 0.07), Vector2(0.035, 0.11), Vector2(0.03, 0.17)], BRASS, 10)
+	for x in [-2.4, 0.0, 2.4]:
+		s.lathe(Sculpt.METAL, Vector3(x, 0.79, 0), [Vector2(0.11, 0), Vector2(0.09, 0.025), Vector2(0.025, 0.05), Vector2(0.035, 0.18), Vector2(0.015, 0.3)], BRASS, 12)
+		for k in [-1.0, 0.0, 1.0]:
+			s.rod(Sculpt.METAL, Vector3(x, 1.0, 0), Vector3(x + k * 0.17, 1.09, 0), 0.011, BRASS)
+			_candle(s, n, Vector3(x + k * 0.17, 1.09 + (0.05 if k == 0.0 else 0.0), 0), 0.16)
+	# Dinner, some years on.
+	s.ball(Sculpt.PAINT, Vector3(-1.2, 0.90, 0), Vector3(0.24, 0.12, 0.15), Color(0.45, 0.22, 0.08), 12)
+	s.lathe(Sculpt.METAL, Vector3(-1.2, 0.79, 0), [Vector2(0, 0), Vector2(0.3, 0.0), Vector2(0.34, 0.02), Vector2(0, 0.012)], Color(0.7, 0.7, 0.74), 18)
+	for i in 5:
+		s.ball(Sculpt.PAINT, Vector3(1.2 + 0.09 * cos(i * 1.26), 0.90, 0.09 * sin(i * 1.26)), Vector3.ONE * 0.06, [Color(0.5, 0.06, 0.06), Color(0.32, 0.42, 0.08), Color(0.6, 0.35, 0.05)][i % 3], 10)
+	s.lathe(Sculpt.METAL, Vector3(1.2, 0.79, 0), [Vector2(0.08, 0), Vector2(0.03, 0.03), Vector2(0.17, 0.09), Vector2(0.18, 0.11)], BRASS, 14)
+
+func _desk(s: Sculpt, n: Node3D, w: float, d: float) -> void:
+	for k in [-1.0, 1.0]:
+		s.box(Sculpt.WOOD, Vector3(k * (w / 2 - 0.45), 0.38, 0.15), Vector3(0.8, 0.7, d - 0.65), WALNUT, 0.02)
+		for j in 3:
+			s.box(Sculpt.WOOD, Vector3(k * (w / 2 - 0.45), 0.17 + j * 0.22, d / 2 - 0.16), Vector3(0.66, 0.18, 0.03), WALNUT * 1.3, 0.012)
+			s.ball(Sculpt.METAL, Vector3(k * (w / 2 - 0.45), 0.17 + j * 0.22, d / 2 - 0.13), Vector3.ONE * 0.025, BRASS, 8)
+	s.box(Sculpt.WOOD, Vector3(0, 0.745, 0.15), Vector3(w - 0.05, 0.07, d - 0.45), WALNUT * 1.1, 0.02)
+	s.box(Sculpt.CLOTH, Vector3(0, 0.783, 0.15), Vector3(w - 0.9, 0.008, d - 0.9), Color(0.07, 0.20, 0.13), 0.002)
+	_chair(s, Vector3(0, 0, -d / 2 + 0.3), 0.0, WALNUT, Color(0.35, 0.14, 0.08))
+	_lamp(s, n, Vector3(-1.2, 0.78, 0.1), Color(0.70, 0.42, 0.12))
+	var rng := _seeded(9)
+	for i in 6:
+		s.box(Sculpt.PAINT, Vector3(rng.randf_range(-0.5, 0.6), 0.79 + i * 0.002, rng.randf_range(-0.05, 0.4)), Vector3(0.21, 0.003, 0.29), CREAM, 0.001, Basis(Vector3.UP, rng.randf() * TAU))
+	_book_pile(s, Vector3(1.3, 0.78, 0.2), 5, rng)
+	s.ball(Sculpt.PAINT, Vector3(0.85, 0.87, 0.0), Vector3(0.085, 0.085, 0.1), CREAM, 12)
+	for e in [-1.0, 1.0]:
+		s.ball(Sculpt.PAINT, Vector3(0.85 + e * 0.033, 0.87, 0.085), Vector3(0.022, 0.026, 0.02), Color(0.03, 0.02, 0.02), 8)
+	_candle(s, n, Vector3(0.62, 0.79, 0.45), 0.09)
+
+func _planter(s: Sculpt, n: Node3D, w: float, d: float) -> void:
+	var stone := Color(0.50, 0.52, 0.48)
+	for k in [-1.0, 1.0]:
+		s.box(Sculpt.MARBLE, Vector3(0, 0.2, k * (d / 2 - 0.12)), Vector3(w, 0.4, 0.24), stone, 0.03)
+		s.box(Sculpt.MARBLE, Vector3(k * (w / 2 - 0.12), 0.2, 0), Vector3(0.24, 0.4, d - 0.4), stone, 0.03)
+	s.box(Sculpt.PAINT, Vector3(0, 0.15, 0), Vector3(w - 0.3, 0.3, d - 0.3), Color(0.10, 0.07, 0.05), 0.02)
+	var rng := _seeded(21)
+	for i in 34:
+		var at := Vector3(rng.randf_range(-w / 2 + 0.4, w / 2 - 0.4), 0.3, rng.randf_range(-d / 2 + 0.4, d / 2 - 0.4))
+		_fern(s, at, rng.randf_range(0.3, 0.6), rng)
+	for t in [Vector3(-1.05, 0.3, 0.1), Vector3(1.0, 0.3, -0.25)]:
+		var top: Vector3 = t + Vector3(0.12, 1.75, 0.05)
+		s.rod(Sculpt.WOOD, t, t + Vector3(0.1, 0.9, 0), 0.07, Color(0.32, 0.22, 0.14))
+		s.rod(Sculpt.WOOD, t + Vector3(0.1, 0.88, 0), top, 0.055, Color(0.32, 0.22, 0.14))
+		for i in 14:
+			var a := TAU * i / 14.0 + rng.randf() * 0.4
+			_frond(s, top, a, rng.randf_range(0.7, 1.25), Color(0.13, 0.36, 0.14))
+	for i in 9:       # mushrooms that light themselves
+		var at := Vector3(rng.randf_range(-w / 2 + 0.4, w / 2 - 0.4), 0.3, d / 2 - rng.randf_range(0.32, 0.6))
+		s.cyl(Sculpt.PAINT, at, 0.02, 0.015, 0.1, CREAM, 8)
+		s.lathe(Sculpt.GLOW, at + Vector3(0, 0.09, 0), [Vector2(0.065, 0), Vector2(0.05, 0.04), Vector2(0, 0.06)], Color(0.10, 0.62, 0.55), 10)
+	_omni(Vector3(0, 0.75, d / 2 - 0.1), Color(0.25, 0.95, 0.85), 0.7, 3.0, false, true, n)
+
+func _frond(s: Sculpt, at: Vector3, a: float, l: float, col: Color) -> void:
+	var dir := Vector3(sin(a), 0, cos(a))
+	var side := Vector3(dir.z, 0, -dir.x)
+	var steps := 7
+	var prev := at
+	var was := 0.012
+	for i in steps:
+		var t := (i + 1) / float(steps)
+		var p := at + dir * l * t + Vector3.UP * l * (0.55 * sin(t * 2.4) - 0.62 * t * t)
+		var wide := 0.0 if i == steps - 1 else l * 0.095 * pow(sin(t * PI), 0.7) + 0.004
+		var up := side.cross(p - prev).normalized()
+		if up.y < 0.0:
+			up = -up
+		# Two halves folded along the midrib, so light catches one of them.
+		for k in [-1.0, 1.0]:
+			var fold := Vector3.UP * 0.35
+			var e0: Vector3 = prev + (side * k + fold) * was
+			var e1: Vector3 = p + (side * k + fold) * wide
+			for f in [1.0, -1.0]:
+				s.quad(Sculpt.LEAF, [prev + up * 0.001 * f, e0 + up * 0.001 * f, e1 + up * 0.001 * f, p + up * 0.001 * f],
+					((up - side * k * 0.4) * f).normalized(), col * (0.75 + 0.4 * t))
+		prev = p
+		was = wide
+
+func _fern(s: Sculpt, at: Vector3, l: float, rng: RandomNumberGenerator) -> void:
+	var col := Color(0.12, 0.34, 0.15).lerp(Color(0.30, 0.42, 0.12), rng.randf())
+	for i in 9:
+		_frond(s, at, TAU * i / 9.0 + rng.randf(), l * rng.randf_range(0.7, 1.0), col)
+
+func _counter(s: Sculpt, n: Node3D, w: float, d: float) -> void:
+	var paint := Color(0.30, 0.40, 0.38)
+	s.box(Sculpt.PAINT, Vector3(-0.05, 0.36, 0), Vector3(w - 0.1, 0.72, d), paint, 0.02)
+	s.box(Sculpt.MARBLE, Vector3(0, 0.75, 0), Vector3(w, 0.07, d + 0.02), Color(0.62, 0.60, 0.56), 0.02)
+	for i in 8:
+		var z := lerpf(-d / 2 + 0.42, d / 2 - 0.42, i / 7.0)
+		if i == 3 or i == 4:
+			continue
+		s.box(Sculpt.PAINT, Vector3(w / 2 - 0.09, 0.36, z), Vector3(0.04, 0.56, 0.68), paint * 1.25, 0.015)
+		s.ball(Sculpt.METAL, Vector3(w / 2 - 0.05, 0.5, z + 0.24), Vector3.ONE * 0.025, BRASS, 8)
+	# The range, still lit.
+	s.box(Sculpt.METAL, Vector3(0.0, 0.39, 0), Vector3(w + 0.02, 0.78, 1.7), IRON, 0.03)
+	s.box(Sculpt.GLOW, Vector3(w / 2 + 0.01, 0.3, -0.35), Vector3(0.02, 0.22, 0.45), Color(0.75, 0.22, 0.04), 0.004)
+	for j in 4:
+		s.rod(Sculpt.METAL, Vector3(w / 2 + 0.03, 0.18, -0.53 + j * 0.12), Vector3(w / 2 + 0.03, 0.42, -0.53 + j * 0.12), 0.012, IRON)
+	s.box(Sculpt.METAL, Vector3(w / 2 + 0.01, 0.35, 0.4), Vector3(0.03, 0.42, 0.55), IRON * 1.4, 0.01)
+	s.cyl(Sculpt.METAL, Vector3(-0.4, 0.78, 0), 0.13, 0.13, 2.7, IRON, 12)
+	for p in [[0.1, -0.45, 0.2, 0.2, Color(0.72, 0.36, 0.18)], [0.15, 0.4, 0.16, 0.26, IRON * 1.3]]:
+		s.lathe(Sculpt.METAL, Vector3(p[0], 0.78, p[1]), [Vector2(p[2] * 0.9, 0), Vector2(p[2], 0.03), Vector2(p[2], p[3]), Vector2(p[2] * 1.06, p[3] + 0.01), Vector2(p[2] * 0.7, p[3] + 0.05), Vector2(0, p[3] + 0.07)], p[4], 16)
+	_omni(Vector3(w / 2 + 0.4, 0.4, -0.3), Color(1.0, 0.45, 0.15), 1.1, 3.0, false, true, n)
+	# Jars along the back.
+	var rng := _seeded(5)
+	for i in 7:
+		var z := (-d / 2 + 0.3 + i * 0.28) if i < 4 else (d / 2 - 0.3 - (i - 4) * 0.3)
+		var h := rng.randf_range(0.15, 0.3)
+		s.lathe(Sculpt.PAINT, Vector3(-0.35, 0.785, z), [Vector2(0.08, 0), Vector2(0.09, 0.03), Vector2(0.09, h), Vector2(0.05, h + 0.03), Vector2(0.06, h + 0.05), Vector2(0, h + 0.07)], Color.from_hsv(rng.randf(), 0.35, 0.6), 12)
+
+func _island(s: Sculpt, n: Node3D, w: float, d: float) -> void:
+	_table(s, w - 0.05, d - 0.1, 0.78, OAK, 3)
+	s.box(Sculpt.WOOD, Vector3(0, 0.22, 0), Vector3(w - 0.5, 0.05, d - 0.5), OAK * 0.8, 0.01)
+	for i in 5:
+		s.lathe(Sculpt.METAL, Vector3(-1.4 + i * 0.7, 0.245, 0.2 * (i % 2)), [Vector2(0.18, 0), Vector2(0.2, 0.04), Vector2(0.2, 0.18), Vector2(0.17, 0.2), Vector2(0, 0.24)], [IRON, Color(0.72, 0.36, 0.18)][i % 2] * 1.1, 14)
+	# A pumpkin with opinions.
+	for i in 9:
+		var a := TAU * i / 9.0
+		s.ball(Sculpt.PAINT, Vector3(1.2 + cos(a) * 0.11, 0.97, sin(a) * 0.11), Vector3(0.15, 0.19, 0.15), Color(0.85, 0.36, 0.06), 10)
+	s.rod(Sculpt.PAINT, Vector3(1.2, 1.12, 0), Vector3(1.24, 1.24, 0.02), 0.025, Color(0.20, 0.30, 0.10))
+	for e in [-1.0, 1.0]:
+		s.ball(Sculpt.GLOW, Vector3(1.2 + e * 0.09, 1.02, 0.235), Vector3(0.04, 0.045, 0.03), Color(1.0, 0.55, 0.08), 8)
+	s.box(Sculpt.GLOW, Vector3(1.2, 0.90, 0.25), Vector3(0.2, 0.04, 0.03), Color(1.0, 0.55, 0.08), 0.01)
+	_omni(Vector3(1.2, 1.05, 0.5), Color(1.0, 0.55, 0.15), 0.8, 2.2, false, true, n)
+	s.box(Sculpt.WOOD, Vector3(-0.9, 0.80, 0.2), Vector3(0.7, 0.04, 0.42), OAK * 1.25, 0.01)
+	s.box(Sculpt.METAL, Vector3(-0.8, 0.835, 0.2), Vector3(0.3, 0.012, 0.06), Color(0.75, 0.76, 0.8), 0.004, Basis(Vector3.UP, 0.5))
+	for i in 4:
+		s.ball(Sculpt.PAINT, Vector3(-1.05 + i * 0.08, 0.86, 0.1 + 0.05 * (i % 2)), Vector3(0.045, 0.04, 0.045), Color(0.55, 0.10, 0.08), 8)
+	s.lathe(Sculpt.PAINT, Vector3(0.1, 0.78, -0.4), [Vector2(0.1, 0), Vector2(0.22, 0.1), Vector2(0.24, 0.14), Vector2(0.21, 0.12), Vector2(0, 0.03)], Color(0.40, 0.50, 0.62), 16)
+
+func _stairs(s: Sculpt, n: Node3D, w: float, d: float) -> void:
+	var steps := 9
+	var rise := 2.05 / steps
+	var run := (d - 0.12) / steps
+	for i in steps:
+		var z := -d / 2 + run * (i + 0.5) + 0.06
+		var h := rise * (i + 1)
+		s.box(Sculpt.WOOD, Vector3(0, h / 2, z), Vector3(w - 0.5, h, run), MAHOGANY * 0.8, 0.006)
+		s.box(Sculpt.WOOD, Vector3(0, h, z - 0.02), Vector3(w - 0.44, 0.045, run + 0.05), MAHOGANY * 1.1, 0.014)
+		s.box(Sculpt.CLOTH, Vector3(0, h + 0.028, z - 0.02), Vector3(2.2, 0.014, run + 0.05), Color(0.50, 0.05, 0.08), 0.005)
+		s.box(Sculpt.CLOTH, Vector3(0, h - rise / 2, z - run / 2 - 0.012), Vector3(2.2, rise, 0.014), Color(0.42, 0.04, 0.07), 0.004)
+		s.rod(Sculpt.METAL, Vector3(-1.13, h - rise + 0.045, z - run / 2 - 0.03), Vector3(1.13, h - rise + 0.045, z - run / 2 - 0.03), 0.011, BRASS)
+		for k in [-1.0, 1.0]:
+			s.turned(Sculpt.WOOD, Vector3(k * (w / 2 - 0.13), h, z), 0.72, 0.04, CREAM * 0.75, 8)
+	for k in [-1.0, 1.0]:
+		var x: float = k * (w / 2 - 0.13)
+		s.box(Sculpt.WOOD, Vector3(x, 0.55, -d / 2 + 0.12), Vector3(0.22, 1.1, 0.22), MAHOGANY, 0.025)
+		s.box(Sculpt.WOOD, Vector3(x, 1.12, -d / 2 + 0.12), Vector3(0.28, 0.07, 0.28), MAHOGANY * 1.2, 0.02)
+		s.ball(Sculpt.GLOW, Vector3(x, 1.28, -d / 2 + 0.12), Vector3.ONE * 0.13, Color(0.95, 0.62, 0.28), 14)
+		_omni(Vector3(x, 1.35, -d / 2 - 0.05), Color(1.0, 0.7, 0.4), 0.9, 3.2, false, true, n)
+		var a := Vector3(x, 1.0, -d / 2 + 0.15)
+		var b := Vector3(x, 2.05 + 0.76, d / 2 - 0.1)
+		s.rod(Sculpt.WOOD, a, b, 0.05, MAHOGANY)
+		s.box(Sculpt.WOOD, Vector3(x, 0.5, 0), Vector3(0.12, 1.0, d - 0.2), MAHOGANY * 0.7, 0.01)
+
+func _hall_table(s: Sculpt, n: Node3D, w: float, d: float) -> void:
+	var sq := Vector3(w / 2.0, 1.0, d / 2.0)
+	s.lathe(Sculpt.MARBLE, Vector3.ZERO, [Vector2(0, 0.72), Vector2(0.98, 0.72), Vector2(1.0, 0.75), Vector2(0.98, 0.785), Vector2(0, 0.785)], Color(0.30, 0.24, 0.27), 28, Basis.IDENTITY, sq)
+	s.lathe(Sculpt.WOOD, Vector3.ZERO, [Vector2(0.55, 0), Vector2(0.5, 0.07), Vector2(0.2, 0.12), Vector2(0.14, 0.25), Vector2(0.26, 0.42), Vector2(0.14, 0.6), Vector2(0.4, 0.72)], MAHOGANY, 18)
+	s.lathe(Sculpt.PAINT, Vector3(0, 0.785, 0), [Vector2(0.09, 0), Vector2(0.17, 0.12), Vector2(0.15, 0.25), Vector2(0.07, 0.33), Vector2(0.10, 0.38)], Color(0.16, 0.30, 0.48), 18)
+	var rng := _seeded(12)
+	for i in 11:
+		var a := TAU * i / 11.0
+		var tip := Vector3(sin(a) * rng.randf_range(0.12, 0.34), rng.randf_range(1.45, 1.75), cos(a) * rng.randf_range(0.12, 0.34))
+		s.rod(Sculpt.LEAF, Vector3(sin(a) * 0.04, 1.15, cos(a) * 0.04), tip, 0.008, Color(0.16, 0.30, 0.12), 5)
+		for p in 5:
+			var b := TAU * p / 5.0
+			s.ball(Sculpt.LEAF, tip + Vector3(sin(b) * 0.05, 0.0, cos(b) * 0.05), Vector3(0.045, 0.018, 0.045), Color(0.62, 0.10, 0.14) if i % 3 else CREAM, 6)
+	_candle(s, n, Vector3(0.7, 0.79, 0.2), 0.2)
+	_candle(s, n, Vector3(0.62, 0.79, 0.32), 0.12)
+	_candle(s, n, Vector3(-0.7, 0.79, -0.2), 0.16)
+
+## Low backed on purpose: books have to be able to pass over it.
+func _sofa(s: Sculpt, w: float, d: float, facing: float) -> void:
+	var velvet := Color(0.36, 0.12, 0.26)
+	s.box(Sculpt.WOOD, Vector3(0, 0.13, 0), Vector3(w - 0.1, 0.1, d - 0.12), WALNUT, 0.03)
+	for i in 3:
+		s.box(Sculpt.CLOTH, Vector3((i - 1) * (w - 0.5) / 3.0, 0.27, 0.08 * facing), Vector3((w - 0.55) / 3.0, 0.2, d - 0.32), velvet * 1.15, 0.06)
+	s.box(Sculpt.CLOTH, Vector3(0, 0.36, -facing * (d / 2 - 0.12)), Vector3(w - 0.1, 0.38, 0.22), velvet, 0.09)
+	for k in [-1.0, 1.0]:
+		s.cyl(Sculpt.CLOTH, Vector3(k * (w / 2 - 0.13), 0.42, -d / 2 + 0.05), 0.12, 0.12, d - 0.1, velvet, 14, Basis(Vector3.RIGHT, PI / 2))
+		s.box(Sculpt.CLOTH, Vector3(k * (w / 2 - 0.13), 0.28, 0), Vector3(0.18, 0.24, d - 0.12), velvet * 0.9, 0.03)
+		s.box(Sculpt.CLOTH, Vector3(k * (w / 2 - 0.5), 0.44, -facing * 0.1), Vector3(0.36, 0.13, 0.32), BRASS * 0.75, 0.06, Basis(Vector3.UP, k * 0.35))
+		for j in [-1.0, 1.0]:
+			s.turned(Sculpt.WOOD, Vector3(k * (w / 2 - 0.16), 0, j * (d / 2 - 0.16)), 0.12, 0.05, WALNUT, 8)
+
+func _billiards(s: Sculpt, w: float, d: float) -> void:
+	var h := 0.78
+	s.box(Sculpt.WOOD, Vector3(0, h - 0.16, 0), Vector3(w, 0.24, d), MAHOGANY, 0.03)
+	s.box(Sculpt.CLOTH, Vector3(0, h - 0.035, 0), Vector3(w - 0.3, 0.04, d - 0.3), Color(0.05, 0.36, 0.18), 0.004)
+	for k in [-1.0, 1.0]:
+		s.box(Sculpt.WOOD, Vector3(0, h, k * (d / 2 - 0.09)), Vector3(w, 0.09, 0.18), MAHOGANY * 1.2, 0.025)
+		s.box(Sculpt.WOOD, Vector3(k * (w / 2 - 0.09), h, 0), Vector3(0.18, 0.09, d), MAHOGANY * 1.2, 0.025)
+		for j in [-1.0, 1.0]:
+			s.turned(Sculpt.WOOD, Vector3(k * (w / 2 - 0.25), 0, j * (d / 2 - 0.25)), h - 0.26, 0.15, MAHOGANY)
+		for j in [-1.0, 0.0, 1.0]:
+			s.cyl(Sculpt.PAINT, Vector3(j * (w / 2 - 0.17), h + 0.03, k * (d / 2 - 0.17)), 0.065, 0.065, 0.02, Color(0.01, 0.01, 0.01), 14)
+	var cols := [Color(0.85, 0.65, 0.08), Color(0.10, 0.16, 0.6), Color(0.7, 0.06, 0.06), Color(0.3, 0.08, 0.4), Color(0.85, 0.35, 0.05), Color(0.05, 0.35, 0.15), Color(0.03, 0.03, 0.04)]
+	var i := 0
+	for row in 4:
+		for q in row + 1:
+			s.ball(Sculpt.MARBLE, Vector3(0.45 + row * 0.095, h + 0.035, (q - row / 2.0) * 0.105), Vector3.ONE * 0.05, cols[i % 7], 12)
+			i += 1
+	s.ball(Sculpt.MARBLE, Vector3(-0.7, h + 0.035, 0.12), Vector3.ONE * 0.05, CREAM, 12)
+	s.rod(Sculpt.WOOD, Vector3(-1.2, h + 0.08, 0.75), Vector3(0.4, h + 0.06, 0.5), 0.016, OAK * 1.3)

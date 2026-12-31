@@ -39,7 +39,7 @@ func _build() -> void:
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
 
-	col.add_child(Ui.label("LOBBY", 26))
+	col.add_child(Ui.heading("Lobby"))
 	_status = Ui.note("")
 	col.add_child(_status)
 	col.add_child(Ui.rule())

@@ -35,10 +35,10 @@ func _ready() -> void:
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
 
-	col.add_child(Ui.label("SETTINGS", 26))
+	col.add_child(Ui.heading("Settings"))
 	col.add_child(Ui.note(
-		"The numbers this prototype exists to argue with. Changes apply immediately, "
-		+ "persist to user://settings.cfg, and never touch the headless self-test."))
+		"Changes apply straight away and are remembered. Below the first few, these "
+		+ "are the balance numbers playtests exist to argue with."))
 	col.add_child(Ui.rule())
 
 	var scroll := ScrollContainer.new()
@@ -105,7 +105,8 @@ func _add_row(list: VBoxContainer, k: Dictionary) -> void:
 		s.value_changed.connect(func(v: float): _apply(k, v))
 		control = s
 	row.add_child(control)
-	row.add_child(Ui.note(k.note))
+	if not str(k.note).is_empty():
+		row.add_child(Ui.note(k.note))
 
 	if _first_control == null:
 		_first_control = control

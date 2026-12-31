@@ -25,10 +25,34 @@ func setup(p_world: World, pos: Vector3, p_dir: Vector3, p_thrower: Player) -> v
 	sphere.radius = 0.15
 	cs.shape = sphere
 	add_child(cs)
-	var mesh := Vis.box(Vector3(0.3, 0.1, 0.22), Color(0.85, 0.78, 0.62))
-	mesh.rotation.y = atan2(dir.x, dir.z)
-	add_child(mesh)
+	add_child(make_model(dir))
 	body_entered.connect(_on_body_entered)
+
+static var _mesh: ArrayMesh
+
+## An open book, flapping. Clients build the same one for each book they are told of.
+static func make_model(d: Vector3) -> Node3D:
+	if _mesh == null:
+		var s := Sculpt.new()
+		for k in [-1.0, 1.0]:
+			s.box(Sculpt.CLOTH, Vector3(k * 0.12, 0.03, 0), Vector3(0.24, 0.02, 0.32), Color(0.55, 0.12, 0.10), 0.006, Basis(Vector3.BACK, k * 0.45))
+			s.box(Sculpt.PAINT, Vector3(k * 0.11, 0.055, 0), Vector3(0.21, 0.035, 0.29), Manor.CREAM, 0.008, Basis(Vector3.BACK, k * 0.45))
+		_mesh = s.mesh()
+	var n := Flap.new()
+	n.rotation.y = atan2(d.x, d.z)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _mesh
+	mi.scale = Vector3.ONE * 1.25
+	n.add_child(mi)
+	return n
+
+class Flap:
+	extends Node3D
+	var _t := randf() * 6.0
+	func _process(delta: float) -> void:
+		_t += delta
+		var m := get_child(0) as Node3D
+		m.rotation = Vector3(sin(_t * 9.0) * 0.5, 0, _t * 13.0)
 
 func _process(delta: float) -> void:
 	if not world.is_server:
@@ -42,4 +66,5 @@ func _process(delta: float) -> void:
 func _on_body_entered(b: Node) -> void:
 	if b is HostBody:
 		(b as HostBody).take_damage(Tuning.BOOK_DAMAGE, thrower)
+	world.book_landed(global_position)
 	queue_free()

@@ -1,12 +1,8 @@
 class_name Vis
 extends RefCounted
 
-## Primitive-mesh factories for the stand-in visuals.
-##
-## The 2D build drew every entity with `_draw()` calls, deliberately, so there
-## were no assets to manage while the numbers were still moving. The 3D port
-## keeps that rule: everything on screen is a BoxMesh, a SphereMesh or a
-## Label3D built in code. There is still no art to import.
+## Small helpers for markers, rings and labels. Anything meant to look like
+## something is modelled in scripts/sculpt.gd instead.
 
 static func mat(col: Color, unshaded := false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -81,6 +77,15 @@ static func label(text: String, col: Color, size := 1.0) -> Label3D:
 	l.render_priority = 2
 	l.outline_size = 12
 	l.outline_modulate = Color(0, 0, 0, 0.75)
+	return l
+
+## A name over somebody's head: the same size on screen however far off they are.
+static func tag(text: String, col: Color) -> Label3D:
+	var l := label(text, col)
+	l.fixed_size = true
+	l.font_size = 40
+	l.outline_size = 10
+	l.pixel_size = 0.00055
 	return l
 
 static func _wrap(mesh: Mesh, col: Color, unshaded: bool) -> MeshInstance3D:

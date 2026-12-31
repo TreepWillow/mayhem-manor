@@ -6,14 +6,29 @@ extends Node
 ##
 ## SHOT_SCENE   scene to load                  (default: the match)
 ## SHOT_AT      seconds before the capture, comma-separated for several
-## SHOT_BOTS    bots in the match; SHOT_VIEW "follow" or "overview"
+## SHOT_BOTS    play solo against this many bots (default: a shared screen)
+## SHOT_STAGE   "body", "ghost" or "trunk": what you are when the match opens
 
 func _ready() -> void:
 	var path := OS.get_environment("SHOT_SCENE")
 	if path.is_empty():
 		path = "res://scenes/main.tscn"
+	if not OS.get_environment("SHOT_BOTS").is_empty():
+		Match.style = "solo"
+		Match.bots = int(OS.get_environment("SHOT_BOTS"))
+		Match.mode = "fragments" if OS.get_environment("SHOT_MODE") == "fragments" else "koth"
 	add_child(load(path).instantiate())
+	_stage(get_child(0), OS.get_environment("SHOT_STAGE"))
 	var out := OS.get_environment("SHOT_OUT")
+	if not OS.get_environment("SHOT_CAM").is_empty():
+		await get_tree().create_timer(1.0).timeout
+		await _cameras(get_child(0) as World, out)
+		return
+	if OS.get_environment("SHOT_CLICK").length() > 0:      # press a menu button by its text
+		await get_tree().create_timer(0.3).timeout
+		for b in find_children("*", "Button", true, false):
+			if (b as Button).text == OS.get_environment("SHOT_CLICK"):
+				(b as Button).pressed.emit()
 	var at := 0.0
 	var n := 0
 	for s in OS.get_environment("SHOT_AT").split(",", false):
@@ -25,3 +40,84 @@ func _ready() -> void:
 		n += 1
 	print("shots: %d  fps: %d" % [n, Engine.get_frames_per_second()])
 	get_tree().quit()
+
+## SHOT_CAM "x,z,yaw,pitch,height;..." in design units and degrees: a free
+## camera, one picture per entry, all from the same running match.
+func _cameras(w: World, out: String) -> void:
+	var cam := Camera3D.new()
+	cam.fov = 65.0
+	add_child(cam)
+	cam.make_current()
+	var n := 0
+	for spec in OS.get_environment("SHOT_CAM").split(";", false):
+		var v := spec.split_floats(",")
+		cam.global_position = Vector3(v[0] * Tuning.S, v[4], v[1] * Tuning.S)
+		cam.global_rotation = Vector3(deg_to_rad(v[3]), deg_to_rad(v[2]), 0.0)
+		await get_tree().create_timer(0.3).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(out.replace(".png", "_%d.png" % n))
+		n += 1
+	print("shots: %d  fps: %d" % [n, Engine.get_frames_per_second()])
+	get_tree().quit()
+
+func _stage(w: Node, what: String) -> void:
+	if not w is World or what.is_empty():
+		return
+	var world := w as World
+	var me := world.players[0]
+	var other := world.players[1]
+	if what == "body":
+		if world.current_body_player != me:
+			world.current_body_player.leave_body(Vector3.RIGHT)
+			world._give_body_to(me)
+		return
+	if world.current_body_player == me:
+		me.leave_body(Vector3.RIGHT)
+		me._launch_time = 0.0
+		world._give_body_to(other)
+	me.global_position = Manor.du(800, 460)
+	if what == "lineup":
+		get_tree().create_timer(0.2).timeout.connect(func():
+			for m in world.get_children():
+				if m is BodyModel:
+					for l in m.find_children("*", "OmniLight3D", true, false):
+						l.visible = false
+			world.camera.set_process(false)
+			RenderingServer.global_shader_parameter_set("cut_focus", Vector4.ZERO))
+		me.global_position = Manor.du(60, 60)       # keep our own cutaway clear of it
+		var i := 0
+		for r in Roles.body_roles():
+			var b := BodyModel.new()
+			world.add_child(b)
+			b.position = Manor.du(655 + i * 50, 530)
+			b.dress(r.id, Tuning.PLAYER_COLORS[i])
+			b.animate(0.2 + i * 0.1, 3.0, -1.0, 100.0)
+			i += 1
+		for r in Roles.ghost_roles():
+			var g := GhostModel.new()
+			world.add_child(g)
+			g.position = Manor.du(120 + (i - Roles.body_roles().size()) * 50, 560)
+			g.build(Tuning.PLAYER_COLORS[i % 8], r.id)
+			g.animate(0.1, Vector3.ZERO, 0.0)
+			i += 1
+	if what == "havoc":
+		# Everything going off at once round a body in the Gallery.
+		world.host_body.global_position = Manor.du(860, 445)
+		for q in [[ObjBox, 980.0, 474.0], [ObjClock, 745.0, 408.0], [ObjBookshelf, 1562.0, 442.0], [ObjBookshelf, 520.0, 35.0]]:
+			for o in world.objects:
+				if is_instance_of(o, q[0]) and World.flat_dist(o.global_position, Manor.du(q[1], q[2])) < 1.0:
+					o.occupant = me if q[1] > 1000.0 else other
+					o.primary(Vector3.LEFT)
+					if q[1] == 520.0:
+						o.secondary(Vector3.LEFT)
+		return
+	if what == "watch":
+		# From the kitchen, looking east at a body two walls away.
+		me.global_position = Manor.du(260, 600)
+		world.host_body.global_position = Manor.du(700, 600)
+		return
+	if what == "trunk":
+		for o in world.objects:
+			if o is ObjBox and World.flat_dist(o.global_position, Manor.du(980, 474)) < 1.0:
+				me.global_position = o.global_position
+		me._try_possess()

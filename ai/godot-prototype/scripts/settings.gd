@@ -15,6 +15,14 @@ extends RefCounted
 ## built-in method, and would silently hand back the wrong thing.
 
 const PATH := "user://settings.cfg"
+const SfxScript := preload("res://scripts/sfx.gd")
+
+static var FANCY_LIGHT := true
+
+static func _volumes() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null and tree.root.has_node("Sfx"):
+		tree.root.get_node("Sfx").apply_volumes()
 
 ## The self-test sets this before standing up a World, so saved playtest tweaks
 ## can never change what the design rules assert.
@@ -98,6 +106,39 @@ static func text_of(k: Dictionary) -> String:
 static func knobs() -> Array:
 	return [
 		{
+			"key": "music", "label": "Music", "type": "float",
+			"min": 0.0, "max": 1.0, "step": 0.05, "note": "",
+			"getter": func(): return SfxScript.music_volume,
+			"setter": func(v): SfxScript.music_volume = v; _volumes(),
+		},
+		{
+			"key": "sfx", "label": "Sound effects", "type": "float",
+			"min": 0.0, "max": 1.0, "step": 0.05,
+			"note": "Wind-ups are audible before they are dangerous, so this one matters.",
+			"getter": func(): return SfxScript.sfx_volume,
+			"setter": func(v): SfxScript.sfx_volume = v; _volumes(),
+		},
+		{
+			"key": "look", "label": "Look sensitivity", "type": "float",
+			"min": 0.2, "max": 3.0, "step": 0.1, "unit": "x", "note": "Mouse and right stick.",
+			"getter": func(): return CameraRig.SENSITIVITY,
+			"setter": func(v): CameraRig.SENSITIVITY = v,
+		},
+		{
+			"key": "cam_distance", "label": "Camera distance", "type": "float",
+			"min": 2.6, "max": 6.5, "step": 0.1, "unit": " m",
+			"note": "How far behind you the third-person camera sits.",
+			"getter": func(): return CameraRig.DISTANCE,
+			"setter": func(v): CameraRig.DISTANCE = v,
+		},
+		{
+			"key": "fancy", "label": "Lamp shadows", "type": "bool",
+			"min": 0.0, "max": 1.0, "step": 1.0,
+			"note": "Every lamp and fire casts real shadows. Turn it off first if the game runs slowly.",
+			"getter": func(): return FANCY_LIGHT,
+			"setter": func(v): FANCY_LIGHT = v,
+		},
+		{
 			"key": "body_drain", "label": "Body sanity drain", "type": "float",
 			"min": 0.5, "max": 6.0, "step": 0.1, "unit": "/sec",
 			"note": "GUESS. Sets how long one possession lasts, more than anything else here.",
@@ -140,14 +181,14 @@ static func knobs() -> Array:
 			"setter": func(v): Tuning.CATCHUP_ENABLED = v,
 		},
 		{
-			"key": "cam_tilt", "label": "Camera tilt", "type": "float",
-			"min": 0.0, "max": 35.0, "step": 1.0, "unit": " deg",
+			"key": "cam_tilt", "label": "Shared-screen camera tilt", "type": "float",
+			"min": 0.0, "max": 45.0, "step": 1.0, "unit": " deg",
 			"note": "0 is straight down. A few degrees shows object sides; aim and movement stay correct at any tilt.",
 			"getter": func(): return Tuning.CAM_TILT_DEG,
 			"setter": func(v): Tuning.CAM_TILT_DEG = v,
 		},
 		{
-			"key": "cam_height", "label": "Camera height", "type": "float",
+			"key": "cam_height", "label": "Shared-screen camera height", "type": "float",
 			"min": 20.0, "max": 44.0, "step": 0.5, "unit": " m",
 			"note": "How much of the manor is in frame. Below about 26 the end rooms start leaving the screen; higher flattens the walls out of the way.",
 			"getter": func(): return Tuning.CAM_HEIGHT,
@@ -156,7 +197,7 @@ static func knobs() -> Array:
 		{
 			"key": "fullscreen", "label": "Fullscreen", "type": "bool",
 			"min": 0.0, "max": 1.0, "step": 1.0,
-			"note": "Shared screen is how this build is meant to be played, so the bigger the better.",
+			"note": "",
 			"getter": func(): return DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN,
 			"setter": func(v): DisplayServer.window_set_mode(
 				DisplayServer.WINDOW_MODE_FULLSCREEN if v else DisplayServer.WINDOW_MODE_WINDOWED),

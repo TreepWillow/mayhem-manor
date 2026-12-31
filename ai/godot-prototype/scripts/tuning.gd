@@ -113,24 +113,23 @@ const ROOM_H := ROOM_H_DU * S
 const WALL := WALL_DU * S
 
 # --- 3D presentation --------------------------------------------------------
-## Heights have no 2D ancestor; they were picked so the camera can read the
-## floor. Walls deliberately stay low: tall ones look like a manor but hide the
-## floor near the screen edge under a top-down perspective camera.
-const WALL_HEIGHT := 1.5
+## Heights have no 2D ancestor. Walls are full height because the camera now
+## stands in the room; the shared-screen view squashes them back down instead.
+const WALL_HEIGHT := 3.4                  # ceilings, now that the camera is indoors
 const BODY_RADIUS := 16.0 * S             # matches the 2D body collision circle
 const BODY_HEIGHT := 1.2
 const GHOST_FLOAT := 0.95                 # ghosts hover; the shadow ring grounds them
 const PROJECTILE_Y := 0.6                 # low enough that a fallen shelf stops a book
 
-## Straight down by default, which is what "top-down" means here. CAM_TILT_DEG
-## pivots the camera back around the room centre if you want to see object
-## sides -- aim is raycast onto the floor plane, so any tilt stays correct.
+## The shared-screen camera only: a screen with one player on it uses the
+## third-person rig in camera_rig.gd. CAM_TILT_DEG pivots this one back around
+## the house's centre; aim is raycast onto the floor, so any tilt stays correct.
 ##
 ## The lens is long and the camera is far back, rather than wide and close. Both
 ## frame the same 40 x 22.5 m, but a wide one makes the walls lean so hard at the
 ## screen edge that the top and bottom rooms disappear under their own walls.
-static var CAM_HEIGHT := 30.0             #                                       [settings]
-static var CAM_TILT_DEG := 0.0            #                                       [settings]
+static var CAM_HEIGHT := 31.0             #                                       [settings]
+static var CAM_TILT_DEG := 24.0            #                                       [settings]
 const CAM_FOV := 46.0
 
 const PLAYER_COLORS: Array[Color] = [

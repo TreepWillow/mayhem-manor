@@ -6,12 +6,31 @@ extends CanvasLayer
 ## ai/notes/Controls and HUD.md: succession is decided by per-ghost Sanity
 ## damage, and if players cannot see the standings they cannot play the race --
 ## they just spam. So the standings readout is prototype-critical, not polish.
+##
+## It also stands in for what the overhead camera used to give away for free:
+## where you are (the plan, bottom right) and where the body is (the marker at
+## the screen edge, ghosts only).
+
+const PAPER := Color(0.95, 0.90, 0.80)
+const GILT := Color(0.86, 0.66, 0.34)
+const INK := Color(0.055, 0.035, 0.06, 0.80)
+const HELP_TIME := 14.0
 
 var world: World
 var _panel: Control
+var _vignette: ColorRect
+var _help := HELP_TIME
+var _bar := 1.0              # the body's Sanity as drawn, chasing the real one
+var _ghost_bar := 1.0        # and a slower one behind it, so a hit leaves a scar
+var _h_held := false
 
 func _ready() -> void:
 	layer = 10
+	_vignette = ColorRect.new()
+	_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vignette.material = Manor.shader_mat("vignette")
+	add_child(_vignette)
 	_panel = Control.new()
 	_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -23,123 +42,320 @@ func _process(delta: float) -> void:
 		world.log_lines[i].t -= delta
 		if world.log_lines[i].t <= 0.0:
 			world.log_lines.remove_at(i)
-	_panel.queue_redraw()
-
-func _draw_hud() -> void:
-	var font := ThemeDB.fallback_font
-	var c := _panel
-	var vw := c.size.x
-
-	# Backings, so HUD text stays readable where it overlaps the room. Kept
-	# faint and no taller than their contents: the manor fills the frame edge to
-	# edge, so whatever these cover is floor someone is playing on.
-	c.draw_rect(Rect2(0, 0, vw, 80), Color(0.06, 0.05, 0.08, 0.34))
-	var strip_h := 44.0 + world.players.size() * 22.0
-	c.draw_rect(Rect2(0, c.size.y - strip_h, vw, strip_h), Color(0.06, 0.05, 0.08, 0.38))
-
-	# --- Body sanity: the single most important number on screen -------------
+	_help -= delta
+	var h := Input.is_key_pressed(KEY_H)
+	if h and not _h_held:
+		_help = 0.0 if _help > 0.0 else 600.0
+	_h_held = h
 	var bp := world.current_body_player
 	if bp != null:
-		var bw := 420.0
-		var bx := (vw - bw) / 2.0
-		c.draw_string(font, Vector2(bx, 26), "BODY -- %s" % bp.label(),
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 15, bp.color)
-		c.draw_rect(Rect2(bx, 34, bw, 20), Color(0.1, 0.1, 0.13))
-		var frac: float = clampf(bp.sanity / Tuning.SANITY_MAX, 0.0, 1.0)
-		var col := Color(0.4, 0.85, 0.5).lerp(Color(0.95, 0.3, 0.3), 1.0 - frac)
-		c.draw_rect(Rect2(bx, 34, bw * frac, 20), col)
-		c.draw_rect(Rect2(bx, 34, bw, 20), Color(1, 1, 1, 0.25), false, 1.0)
-		c.draw_string(font, Vector2(bx + bw + 10, 50), "%d" % int(ceilf(bp.sanity)),
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.9))
+		var f := clampf(bp.sanity / Tuning.SANITY_MAX, 0.0, 1.0)
+		_bar = lerpf(_bar, f, 1.0 - exp(-18.0 * delta))
+		_ghost_bar = maxf(_bar, move_toward(_ghost_bar, _bar, delta * 0.22))
+		var me := world.viewer()
+		var danger := clampf(1.0 - bp.sanity / 40.0, 0.0, 1.0) if me == bp else 0.0
+		(_vignette.material as ShaderMaterial).set_shader_parameter("danger", danger)
+		(_vignette.material as ShaderMaterial).set_shader_parameter("spectral",
+			1.0 if me != null and me != bp else 0.0)
+	_panel.queue_redraw()
 
-		# Dodge readiness -- the body's only defensive verb.
-		var hb := world.host_body
-		if hb != null:
-			var dtxt := "DODGE ready"
-			var dcol := Color(0.6, 1.0, 0.7)
-			if hb.invulnerable():
-				dtxt = "DODGE -- i-frames"
-				dcol = Color(1, 1, 1)
-			elif hb.dodge_cooldown() > 0.0:
-				dtxt = "DODGE %.1fs" % hb.dodge_cooldown()
-				dcol = Color(1, 0.6, 0.55)
-			c.draw_string(font, Vector2(bx, 74), dtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, dcol)
+# ---------------------------------------------------------------------------
+# Drawing helpers
+# ---------------------------------------------------------------------------
 
-	# --- Damage race standings ----------------------------------------------
-	var sorted := world.players.duplicate()
-	sorted.sort_custom(func(a, b): return a.damage_dealt > b.damage_dealt)
-	var x := vw - 260.0
-	var y := 26.0
-	c.draw_string(font, Vector2(x, y), "DAMAGE RACE", HORIZONTAL_ALIGNMENT_LEFT, -1, 13,
-		Color(1, 1, 1, 0.8))
-	y += 20.0
-	var shown := 0
-	for p in sorted:
-		if p.state == Player.State.BODY:
-			continue
-		if shown >= 3:
-			break
-		var tag := "-> NEXT BODY" if shown == 0 else ""
-		var alpha := 1.0 if shown == 0 else 0.6
-		c.draw_string(font, Vector2(x, y), "%s  %.0f  %s" % [p.label(), p.damage_dealt, tag],
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(p.color.r, p.color.g, p.color.b, alpha))
-		y += 18.0
-		shown += 1
-	if shown == 0:
-		c.draw_string(font, Vector2(x, y), "(no ghosts)", HORIZONTAL_ALIGNMENT_LEFT, -1, 12,
-			Color(1, 1, 1, 0.4))
+func _text(at: Vector2, s: String, size: int, col: Color, font := Ui.body_font(),
+		align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
+	_panel.draw_string(font, at + Vector2(1.5, 1.5), s, align, width, size, Color(0, 0, 0, col.a * 0.8))
+	_panel.draw_string(font, at, s, align, width, size, col)
 
-	# --- Per-player strip ----------------------------------------------------
-	var py := c.size.y - 44.0 - world.players.size() * 22.0
-	for p in world.players:
-		var state_txt := "ghost"
-		match p.state:
-			Player.State.BODY: state_txt = "BODY"
-			Player.State.POSSESSING:
-				state_txt = "in %s" % (p.possessed.display_name if p.possessed else "?")
-		var regen := "" if p.state == Player.State.BODY else "  +%.0f/s" % p.regen_rate()
-		var progress := "body %4.1fs / %ds" % [p.body_time, int(Tuning.WIN_BODY_SECONDS)]
-		if world.mode() == "fragments":
-			progress = "memories %d / %d" % [p.fragments_held, world.fragment_target]
-		var line := "%s  %-10s  sanity %3d%s   %s" % [
-			p.label(), state_txt, int(ceilf(p.sanity)), regen, progress]
-		c.draw_rect(Rect2(18, py - 11, 10, 10), p.color)
-		c.draw_string(font, Vector2(34, py), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13,
-			Color(1, 1, 1, 0.85))
-		# Body-time progress toward the win.
-		var pw := 150.0
-		var pf: float = clampf(p.body_time / Tuning.WIN_BODY_SECONDS, 0.0, 1.0)
-		if world.mode() == "fragments":
-			pf = clampf(float(p.fragments_held) / maxf(world.fragment_target, 1.0), 0.0, 1.0)
-		c.draw_rect(Rect2(420, py - 10, pw, 9), Color(0.12, 0.12, 0.15))
-		c.draw_rect(Rect2(420, py - 10, pw * pf, 9), p.color)
-		py += 22.0
+func _width(s: String, size: int, font := Ui.body_font()) -> float:
+	return font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 
-	# --- Controls reminder ---------------------------------------------------
-	c.draw_string(font, Vector2(18, c.size.y - 26.0),
-		"P1  WASD + mouse | Space possess/dodge | LMB/RMB abilities | Shift run",
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.4))
-	c.draw_string(font, Vector2(18, c.size.y - 10.0),
-		"P2  Arrows | M possess/dodge | . and , abilities | / run        [Esc pauses]",
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.4))
+func _card(r: Rect2, edge := Color(0.86, 0.66, 0.34, 0.35)) -> void:
+	_panel.draw_style_box(Ui.flat(INK, edge, 1, 5, 0), r)
 
-	# --- Event log -----------------------------------------------------------
-	var ly := 30.0
-	for entry in world.log_lines:
-		var a: float = clampf(entry.t / 4.0, 0.0, 1.0)
-		var base: Color = Color(1, 1, 1, 0.45) if entry.quiet else Color(1, 0.95, 0.7, 0.95)
-		c.draw_string(font, Vector2(18, ly), entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			12, Color(base.r, base.g, base.b, base.a * a))
-		ly += 16.0
+func _meter(r: Rect2, f: float, col: Color, scar := 0.0) -> void:
+	_panel.draw_style_box(Ui.flat(Color(0.02, 0.01, 0.03, 0.9), Color(0, 0, 0, 0), 0, 3, 0), r)
+	if scar > f:
+		_panel.draw_style_box(Ui.flat(Color(1.0, 0.85, 0.7, 0.8), Color(0, 0, 0, 0), 0, 3, 0),
+			Rect2(r.position, Vector2(r.size.x * scar, r.size.y)))
+	if f > 0.005:
+		_panel.draw_style_box(Ui.flat(col, Color(0, 0, 0, 0), 0, 3, 0),
+			Rect2(r.position, Vector2(maxf(r.size.x * f, 4.0), r.size.y)))
+		_panel.draw_rect(Rect2(r.position + Vector2(2, 1.5), Vector2(maxf(r.size.x * f - 4.0, 0.0), r.size.y * 0.3)),
+			Color(1, 1, 1, 0.20))
 
-	# --- Win banner ----------------------------------------------------------
+func _key(at: Vector2, key: String, what: String, live := true) -> float:
+	var w := maxf(_width(key, 13) + 14.0, 26.0)
+	var a := 1.0 if live else 0.4
+	_panel.draw_style_box(Ui.flat(Color(0.93, 0.87, 0.75, 0.92 * a), Color(0.35, 0.22, 0.12, a), 2, 5, 0),
+		Rect2(at, Vector2(w, 25)))
+	_panel.draw_string(Ui.body_font(), at + Vector2(0, 18), key, HORIZONTAL_ALIGNMENT_CENTER, w, 13, Color(0.12, 0.07, 0.05, a))
+	_text(at + Vector2(w + 8, 18), what, 15, Color(PAPER.r, PAPER.g, PAPER.b, a))
+	return w + 8.0 + _width(what, 15) + 24.0
+
+## A centred row of [key, what, live].
+func _keys(y: float, items: Array) -> void:
+	var total := -24.0
+	for k in items:
+		total += maxf(_width(k[0], 13) + 14.0, 26.0) + 8.0 + _width(k[1], 15) + 24.0
+	var x := (_panel.size.x - total) / 2.0
+	_card(Rect2(x - 16, y - 8, total + 32, 41))
+	for k in items:
+		x += _key(Vector2(x, y), k[0], k[1], k[2])
+
+# ---------------------------------------------------------------------------
+
+func _draw_hud() -> void:
+	var me := world.viewer()
+	_draw_body_bar(me)
+	_draw_race(me)
+	_draw_progress(me)
+	_draw_log()
+	if me != null:
+		_draw_markers(me)
+		_draw_plan(me)
+		_draw_verbs(me)
+	else:
+		_draw_shared_strip()
 	if world.winner != null:
-		c.draw_rect(Rect2(0, 0, c.size.x, c.size.y), Color(0, 0, 0, 0.6))
-		var msg := "%s WINS" % world.winner.label()
-		c.draw_string(font, Vector2(0, c.size.y / 2.0 - 10.0), msg,
-			HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 44, world.winner.color)
-		c.draw_string(font, Vector2(0, c.size.y / 2.0 + 30.0),
-			("escaped through the front door" if world.mode() == "fragments"
-			else "held the body for %ds" % int(Tuning.WIN_BODY_SECONDS))
-			+ "  --  press R to restart",
-			HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 16, Color(1, 1, 1, 0.8))
+		_draw_win(me)
+
+## The single most important number on screen.
+func _draw_body_bar(me: Player) -> void:
+	var bp := world.current_body_player
+	if bp == null:
+		return
+	var w := 440.0
+	var x := (_panel.size.x - w) / 2.0
+	_card(Rect2(x - 14, 10, w + 28, 62), Color(bp.color.r, bp.color.g, bp.color.b, 0.55))
+	var title := "%s the body" % world.vb(bp, "holds", "hold")
+	_text(Vector2(x, 34), "%s %s" % [bp.label(), title], 17, bp.color.lerp(Color.WHITE, 0.25), Ui.head_font())
+	var n := "%d" % ceili(bp.sanity)
+	_text(Vector2(x + w - _width(n, 22, Ui.head_font()), 35), n, 22, PAPER, Ui.head_font())
+	var col := Color(0.90, 0.24, 0.22).lerp(Color(0.52, 0.80, 0.46), smoothstep(0.1, 0.75, _bar))
+	_meter(Rect2(x, 44, w, 16), _bar, col, _ghost_bar)
+	if me != null and me != bp:
+		_text(Vector2(x, 90), "Sanity left before they are thrown out", 12, Color(1, 1, 1, 0.5))
+
+func _draw_race(me: Player) -> void:
+	var ghosts: Array = world.players.filter(func(p): return p.state != Player.State.BODY)
+	ghosts.sort_custom(func(a, b): return a.damage_dealt > b.damage_dealt)
+	var x := _panel.size.x - 252.0
+	var rows := mini(ghosts.size(), 4)
+	_card(Rect2(x - 12, 10, 252, 38.0 + rows * 27.0))
+	_text(Vector2(x, 32), "Next in line", 16, GILT, Ui.head_font())
+	_text(Vector2(x + 120, 31), "by damage dealt", 11, Color(1, 1, 1, 0.45))
+	var top := maxf(ghosts[0].damage_dealt if rows > 0 else 0.0, 30.0)
+	var y := 42.0
+	for i in rows:
+		var p: Player = ghosts[i]
+		var lead: bool = i == 0 and p.damage_dealt > 0.0
+		if p == me:
+			_panel.draw_rect(Rect2(x - 8, y - 1, 244, 25), Color(1, 1, 1, 0.07))
+		_meter(Rect2(x, y + 16, 228, 5), p.damage_dealt / top, p.color)
+		_text(Vector2(x, y + 13), p.label(), 14, p.color.lerp(Color.WHITE, 0.3) if lead or p == me else Color(1, 1, 1, 0.65))
+		var t := "%d" % roundi(p.damage_dealt)
+		_text(Vector2(x + 228 - _width(t, 14), y + 13), t, 14, PAPER if lead else Color(1, 1, 1, 0.65))
+		y += 27.0
+
+## How close each player is to winning outright.
+func _draw_progress(me: Player) -> void:
+	var frag := world.mode() == "fragments"
+	var order := world.players.duplicate()
+	var score := func(p: Player) -> float:
+		return float(p.fragments_held) / maxf(world.fragment_target, 1.0) if frag \
+			else p.body_time / Tuning.WIN_BODY_SECONDS
+	order.sort_custom(func(a, b): return score.call(a) > score.call(b))
+	var rows := mini(order.size(), 8)
+	_card(Rect2(14, 10, 250, 38.0 + rows * 21.0))
+	_text(Vector2(26, 32), "Recover your memories" if frag else "Hold the body for %ds" % int(Tuning.WIN_BODY_SECONDS), 16, GILT, Ui.head_font())
+	var y := 44.0
+	for i in rows:
+		var p: Player = order[i]
+		if p == me:
+			_panel.draw_rect(Rect2(18, y - 1, 242, 19), Color(1, 1, 1, 0.07))
+		_text(Vector2(26, y + 13), p.label(), 13, p.color.lerp(Color.WHITE, 0.35))
+		if frag:
+			var gap := minf(130.0 / maxf(world.fragment_target, 1), 15.0)
+			for k in world.fragment_target:
+				var c := Vector2(122 + k * gap, y + 8)
+				var d := PackedVector2Array([c + Vector2(0, -6), c + Vector2(4.5, 0), c + Vector2(0, 6), c + Vector2(-4.5, 0)])
+				_panel.draw_colored_polygon(d, GILT if k < p.fragments_held else Color(1, 1, 1, 0.13))
+		else:
+			_meter(Rect2(118, y + 5, 100, 8), clampf(score.call(p), 0.0, 1.0), p.color)
+			_text(Vector2(224, y + 13), "%d" % int(p.body_time), 13, Color(1, 1, 1, 0.75))
+		y += 21.0
+
+func _draw_log() -> void:
+	var y := 74.0 + mini(world.players.size(), 8) * 21.0
+	for e in world.log_lines:
+		if e.quiet:
+			continue
+		var a := clampf(e.t / 1.5, 0.0, 1.0)
+		_text(Vector2(18, y), e.text, 13, Color(PAPER.r, PAPER.g, PAPER.b, 0.9 * a))
+		y += 18.0
+
+# ---------------------------------------------------------------------------
+# One player's screen
+# ---------------------------------------------------------------------------
+
+func _draw_verbs(me: Player) -> void:
+	var c := _panel.size / 2.0
+	var y := _panel.size.y - 58.0
+	match me.state:
+		Player.State.BODY:
+			var hb := world.host_body
+			var cd := hb.dodge_cooldown()
+			_keys(y, [["WASD", "Run", true], ["Space", "Dodge" if cd <= 0.0 else "Dodge  %.1f" % cd, cd <= 0.0]])
+			if cd > 0.0:
+				_panel.draw_arc(c, 17.0, -PI / 2, -PI / 2 + TAU * (1.0 - cd / maxf(Tuning.DODGE_CD_MISSED, cd)), 40, Color(1, 0.7, 0.6, 0.7), 3.0, true)
+			_help_line("You are the body. Ghosts are invisible to you: watch for dust, glowing eyes and rattling furniture, and roll as it strikes.")
+		Player.State.POSSESSING:
+			_reticle(c, me.color)
+			var o := me.possessed_view()
+			if o != null:
+				var v := _verbs_of(o)
+				_keys(y, [["LMB", v[0], o.is_ready()], ["RMB", v[1], true], ["Space", "Leave", o.can_release()]])
+				if not o.status.is_empty() and not o.is_ready():
+					_text(c + Vector2(-150, 46), o.status, 15, PAPER, Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, 300)
+			_help_line("Aim with the mouse. Whoever deals the most damage takes the body next.")
+		_:
+			_panel.draw_circle(c, 2.0, Color(1, 1, 1, 0.5))
+			var near := world.offered
+			var items := [["WASD", "Drift", true], ["Shift", "Rush (leaves dust)", true]]
+			if near != null:
+				items.push_front(["Space", "Possess the %s" % near.display_name.to_lower(), true])
+			_keys(y, items)
+			_help_line("You are a ghost. Pass through walls, find the glowing body, and climb into furniture on its path.")
+	if me.state != Player.State.BODY:
+		var r := Rect2(18, _panel.size.y - 60, 220, 42)
+		_card(r)
+		_text(r.position + Vector2(10, 17), "Your Sanity", 13, me.color.lerp(Color.WHITE, 0.3))
+		var n := "%d" % int(me.sanity)
+		_text(r.position + Vector2(208 - _width(n, 14), 17), n, 14, PAPER)
+		_meter(Rect2(r.position + Vector2(10, 24), Vector2(200, 9)), me.sanity / Tuning.SANITY_MAX, me.color)
+
+func _verbs_of(o: Possessable) -> Array:
+	if o is ObjBox: return ["Lunge", "--"]
+	if o is ObjBookshelf: return ["Throw a book", "Topple"]
+	if o is ObjClock: return ["Slow time", "Toll (inside the field)"]
+	return ["Open / close", "Lock"]
+
+func _help_line(s: String) -> void:
+	if _help <= 0.0:
+		return
+	_text(Vector2(0, _panel.size.y - 78), s, 14, Color(PAPER.r, PAPER.g, PAPER.b, 0.85 * clampf(_help, 0.0, 1.0)),
+		Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, _panel.size.x)
+
+func _reticle(c: Vector2, col: Color) -> void:
+	_panel.draw_arc(c, 13.0, 0, TAU, 40, Color(0, 0, 0, 0.5), 4.0, true)
+	_panel.draw_arc(c, 13.0, 0, TAU, 40, col.lerp(Color.WHITE, 0.3), 2.0, true)
+	_panel.draw_circle(c, 2.5, Color.WHITE)
+
+## Things worth walking towards, pinned to the screen edge when out of view.
+func _draw_markers(me: Player) -> void:
+	if me.state != Player.State.BODY and world.current_body_player != null:
+		var hb := world.host_body
+		_pin(hb.smooth_position() + Vector3(0, 2.3, 0), world.current_body_player.color,
+			"%dm" % int(World.flat_dist(me.global_position, hb.global_position)), false)
+	if world.mode() == "fragments":
+		for f in world.fragments_for_local():
+			_pin((f as Vector3) + Vector3(0, 1.5, 0), GILT, "", me.state != Player.State.BODY)
+		if world.fragments_for_local().is_empty() and me.state == Player.State.BODY:
+			_pin(world.front_door + Vector3(0, 2.0, 0), Color(1.0, 0.9, 0.6), "Front door", false)
+
+func _pin(at: Vector3, col: Color, text: String, faint: bool) -> void:
+	var cam := world.camera
+	var size := _panel.size
+	var p := cam.unproject_position(at) * (size / Vector2(cam.get_viewport().get_visible_rect().size))
+	var behind := cam.is_position_behind(at)
+	if behind:
+		p = size - p
+	var inner := Rect2(Vector2(46, 100), size - Vector2(92, 210))
+	var a := 0.4 if faint else 0.95
+	if not behind and inner.has_point(p):
+		var d := PackedVector2Array([p + Vector2(-7, -9), p + Vector2(7, -9), p])
+		_panel.draw_colored_polygon(d, Color(col.r, col.g, col.b, a))
+	else:
+		var mid := size / 2.0
+		var dir := (p - mid).normalized()
+		if dir == Vector2.ZERO:
+			dir = Vector2.DOWN
+		var k := minf(inner.size.x / 2.0 / maxf(absf(dir.x), 0.001), inner.size.y / 2.0 / maxf(absf(dir.y), 0.001))
+		p = inner.get_center() + dir * k
+		var n := dir.orthogonal()
+		_panel.draw_colored_polygon(PackedVector2Array([p + dir * 15, p + n * 10 - dir * 6, p - n * 10 - dir * 6]),
+			Color(col.r, col.g, col.b, a))
+	if not text.is_empty():
+		_text(p + Vector2(-60, -16), text, 13, Color(1, 1, 1, a), Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, 120)
+
+## The floor plan. It shows a ghost what a ghost can see, and a body only itself.
+func _draw_plan(me: Player) -> void:
+	var k := 0.150
+	var size := Vector2(Tuning.ROOM_W_DU, Tuning.ROOM_H_DU) * k
+	var o := _panel.size - size - Vector2(18, 18)
+	_card(Rect2(o - Vector2(5, 24), size + Vector2(10, 29)))
+	var to := func(p: Vector3) -> Vector2: return o + Vector2(p.x, p.z) / Tuning.S * k
+	var here := world.host_body.global_position if me.state == Player.State.BODY else me.global_position
+	var room := world.room_at(here)
+	_text(o + Vector2(3, -7), room if not room.is_empty() else "Between the walls", 13, GILT, Ui.head_font())
+	for r in World.ROOMS:
+		var rect: Rect2 = r.rect
+		_panel.draw_rect(Rect2(o + rect.position * k, rect.size * k),
+			Color(0.80, 0.70, 0.52, 0.34 if r.name == room else 0.15))
+	for d in world.doorways:
+		var rect: Rect2 = d.rect
+		_panel.draw_rect(Rect2(o + rect.position * k, rect.size * k), Color(0.80, 0.70, 0.52, 0.22))
+	var ghost := me.state != Player.State.BODY
+	if world.mode() == "fragments":
+		for f in world.fragments_for_local():
+			var c: Vector2 = to.call(f)
+			_panel.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -5), c + Vector2(4, 0), c + Vector2(0, 5), c + Vector2(-4, 0)]), GILT)
+		_panel.draw_rect(Rect2((to.call(world.front_door) as Vector2) - Vector2(5, 0), Vector2(10, 4)), Color(1, 0.9, 0.6))
+	if ghost:
+		for obj in world.objects:
+			if is_instance_valid(obj) and not obj is ObjDoor:
+				_panel.draw_circle(to.call(obj.global_position), 1.8, Color(1, 1, 1, 0.35))
+		for p in world.players:
+			if p != me and p.state != Player.State.BODY:
+				_panel.draw_circle(to.call(p.global_position), 3.0, Color(p.color.r, p.color.g, p.color.b, 0.75))
+		var pulse := 5.5 + sin(Time.get_ticks_msec() / 160.0) * 1.2
+		_panel.draw_circle(to.call(world.host_body.global_position), pulse, world.current_body_player.color)
+		_panel.draw_arc(to.call(world.host_body.global_position), pulse + 2.0, 0, TAU, 20, Color.WHITE, 1.5, true)
+	var at: Vector2 = to.call(here)
+	var f3 := Basis(Vector3.UP, me.input.look_yaw) * Vector3.FORWARD
+	var f := Vector2(f3.x, f3.z)
+	_panel.draw_colored_polygon(PackedVector2Array([at + f * 9, at - f * 5 + f.orthogonal() * 5, at - f * 5 - f.orthogonal() * 5]), Color.WHITE)
+
+# ---------------------------------------------------------------------------
+
+## Two or more people on one screen: everybody's numbers, and both sets of keys.
+func _draw_shared_strip() -> void:
+	var n := world.players.size()
+	var w := 236.0
+	var x := (_panel.size.x - n * w) / 2.0
+	var y := _panel.size.y - 78.0
+	for p in world.players:
+		_card(Rect2(x + 4, y, w - 8, 40), Color(p.color.r, p.color.g, p.color.b, 0.5))
+		var what := "ghost"
+		if p.state == Player.State.BODY: what = "THE BODY"
+		elif p.state == Player.State.POSSESSING and p.possessed != null: what = "in the %s" % p.possessed.display_name.to_lower()
+		_text(Vector2(x + 14, y + 17), "%s  %s" % [p.label(), what], 13, p.color.lerp(Color.WHITE, 0.35))
+		_meter(Rect2(x + 14, y + 25, w - 28, 7), p.sanity / Tuning.SANITY_MAX, p.color)
+		x += w
+	_text(Vector2(0, _panel.size.y - 24), "P1  WASD + mouse, Space possess/dodge, LMB/RMB abilities, Shift run", 12,
+		Color(1, 1, 1, 0.55), Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, _panel.size.x)
+	_text(Vector2(0, _panel.size.y - 8), "P2  Arrows, M possess/dodge, . and , abilities, / run", 12,
+		Color(1, 1, 1, 0.55), Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, _panel.size.x)
+
+func _draw_win(me: Player) -> void:
+	var s := _panel.size
+	_panel.draw_rect(Rect2(Vector2.ZERO, s), Color(0.02, 0.0, 0.03, 0.62))
+	var w := world.winner
+	_text(Vector2(0, s.y / 2 - 20), "%s" % ("You win" if w == me else "%s wins" % w.label()), 74,
+		w.color.lerp(Color.WHITE, 0.25), Ui.title_font(), HORIZONTAL_ALIGNMENT_CENTER, s.x)
+	_text(Vector2(0, s.y / 2 + 22), "escaped through the front door" if world.mode() == "fragments"
+		else "held the body for %d seconds" % int(Tuning.WIN_BODY_SECONDS), 20, PAPER, Ui.head_font(),
+		HORIZONTAL_ALIGNMENT_CENTER, s.x)
+	_keys(s.y / 2 + 60, [["Esc", "Menu", true]] if Net.is_online else [["R", "Play again", true], ["Esc", "Menu", true]])

@@ -57,8 +57,14 @@ var _launch_vel := Vector3.ZERO
 var _launch_time := 0.0
 
 var _avatar: Node3D            # everything that should hide while not a ghost
-var _hem: MeshInstance3D
-var _bob := 0.0
+var _model: GhostModel
+var _ring: MeshInstance3D
+var _tag: Label3D
+var _shown := Vector3.ZERO
+var _vel := Vector3.ZERO
+var _heading := 0.0
+var _glowing := false
+var _was_state: State = State.GHOST
 
 func setup(p_world: World, p_index: int, p_input: PlayerInput) -> void:
 	world = p_world
@@ -146,6 +152,14 @@ func _tick_ghost(delta: float) -> void:
 		_try_possess()
 
 func _try_possess() -> void:
+	var best := nearest_possessable()
+	if best != null:
+		possessed = best
+		best.on_possessed(self)
+		state = State.POSSESSING
+
+## What pressing possess right now would take. The HUD prompts with it.
+func nearest_possessable() -> Possessable:
 	var best: Possessable = null
 	var best_d := Tuning.POSSESS_RANGE * ghost_mod("possess_range")
 	for o in world.objects:
@@ -157,10 +171,7 @@ func _try_possess() -> void:
 		if d < best_d:
 			best_d = d
 			best = o
-	if best != null:
-		possessed = best
-		best.on_possessed(self)
-		state = State.POSSESSING
+	return best
 
 # ---------------------------------------------------------------------------
 # Possessing an object
@@ -241,43 +252,74 @@ func leave_body(launch_dir: Vector3) -> void:
 # Presentation
 # ---------------------------------------------------------------------------
 
-## A hovering blob with a tapered hem, a floor ring to locate it, and a name
-## tag. All primitives -- see scripts/vis.gd.
 func _build_avatar() -> void:
 	_avatar = Node3D.new()
 	add_child(_avatar)
+	_ring = Vis.ring(0.30, 0.42, Color(color.r, color.g, color.b, 0.40))
+	_ring.position.y = 0.03
+	_ring.set_meta("no_glow", true)
+	_avatar.add_child(_ring)
+	_model = GhostModel.new()
+	_avatar.add_child(_model)
+	_model.build(color, ghost_role_id)
+	_tag = Vis.tag(label(), color.lerp(Color.WHITE, 0.5))
+	_tag.position.y = Tuning.GHOST_FLOAT + 0.85
+	_avatar.add_child(_tag)
+	_shown = position
 
-	var ground := Vis.ring(0.30, 0.42, Color(color.r, color.g, color.b, 0.40))
-	ground.position.y = 0.02
-	_avatar.add_child(ground)
+## Where to draw this ghost: between snapshots online, exactly where it is otherwise.
+func smooth_position() -> Vector3:
+	return _shown
 
-	var head := Vis.sphere(0.34, Color(color.r, color.g, color.b, 0.75), true)
-	head.position.y = Tuning.GHOST_FLOAT
-	_avatar.add_child(head)
+func pace() -> float:
+	return _vel.length()
 
-	var glow := Vis.sphere(0.46, Color(color.r, color.g, color.b, 0.22), true)
-	glow.position.y = Tuning.GHOST_FLOAT
-	_avatar.add_child(glow)
-
-	_hem = Vis.cone(0.34, 0.46, 0.5, Color(color.r, color.g, color.b, 0.45))
-	_hem.position.y = Tuning.GHOST_FLOAT - 0.42
-	_avatar.add_child(_hem)
-
-	var tag := Vis.label(label(), Color(1, 1, 1, 0.85), 0.8)
-	tag.position.y = Tuning.GHOST_FLOAT + 0.65
-	_avatar.add_child(tag)
+## The object this player is inside, on a client as well as the host.
+func possessed_view() -> Possessable:
+	if possessed != null and is_instance_valid(possessed):
+		return possessed
+	for o in world.objects:
+		if is_instance_valid(o) and o.occupant == self:
+			return o
+	return null
 
 func _update_avatar(delta: float) -> void:
+	var was := _shown
+	if world.is_server or _shown.distance_to(global_position) > 3.0:
+		_shown = global_position
+	else:
+		_shown = _shown.lerp(global_position, 1.0 - exp(-16.0 * delta))
+	if was.distance_to(_shown) < 3.0 and delta > 0.0:
+		_vel = _vel.lerp((_shown - was) / delta, 1.0 - exp(-12.0 * delta))
+
+	if state != _was_state:
+		if _was_state == State.GHOST and state == State.POSSESSING:
+			Sfx.at("possess", global_position, -2.0)
+		elif _was_state == State.POSSESSING and state == State.GHOST and not _avatar_hidden():
+			Sfx.at("release", global_position, -5.0)
+		_was_state = state
+
 	# Whoever is looking through the body's eyes sees no ghosts, bots included.
-	_avatar.visible = state == State.GHOST and not net_hidden and not world.viewer_is_body()
+	_avatar.visible = state == State.GHOST and not _avatar_hidden()
 	if not _avatar.visible:
 		return
-	# A slow hover, so a parked ghost still looks alive.
-	_bob += delta
-	_avatar.position.y = sin(_bob * 2.2) * 0.06
-	var f := input.facing()
-	if f.length_squared() > 0.0001:
-		_hem.rotation.y = atan2(f.x, f.z)
+	_avatar.position = _shown - global_position
+	if _vel.length() > 0.6:
+		_heading = atan2(_vel.x, _vel.z)
+	elif world.viewer() == self:
+		_heading = input.look_yaw + PI
+	_model.animate(delta, _vel, _heading)
+
+	# Every ghost can see every other one, wherever it is, so it shows through
+	# walls -- except your own, which would just be in your way.
+	var glow := world.viewer() != null and world.viewer() != self
+	if glow != _glowing:
+		_glowing = glow
+		Fx.glow_through(_model, glow, color)
+	_tag.visible = world.viewer() != self and not world.attract
+
+func _avatar_hidden() -> bool:
+	return net_hidden or world.viewer_is_body()
 
 func _spawn_dust() -> void:
 	# Dust is owned by the World, not by the ghost who dropped it: it has to

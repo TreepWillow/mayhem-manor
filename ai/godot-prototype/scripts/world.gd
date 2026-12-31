@@ -4,18 +4,14 @@ extends Node3D
 ## The hub. Builds the room, owns the players and the body, and runs the
 ## succession rule. Everything else holds a reference to this.
 ##
-## 3D with a top-down camera. The simulation is strictly 2.5D: everything moves
+## Third person when the screen is yours, overhead when it is shared (see
+## scripts/camera_rig.gd). The simulation is strictly 2.5D: everything moves
 ## on the XZ plane and every logic node's origin sits at y = 0, so a distance
 ## check is a flat floor measurement exactly as it was in the 2D build. Height
 ## is presentation only -- meshes are lifted, origins are not.
 ##
 ## Screen mapping is deliberately identical to the 2D build: +X is right and
 ## +Z is down the screen, so WASD and the mouse read the same way they did.
-##
-## Deliberately NOT built (see ai/notes/Prototype Scope Proposal.md):
-##   body/ghost roles, memory fragments, the escape, haunting, lobby settings,
-##   networking. The prototype exists to answer one question: is the
-##   body <-> ghost rotation fun once the Sanity economy actually cycles?
 
 var players: Array[Player] = []
 var objects: Array[Possessable] = []
@@ -23,8 +19,14 @@ var host_body: HostBody = null
 var current_body_player: Player = null
 var winner: Player = null
 
-## The top-down camera. Ghosts aiming with a mouse raycast through it.
-var camera: Camera3D = null
+## Ghosts aiming with a mouse raycast through it.
+var camera: CameraRig = null
+
+## The menu's backdrop: bots, no HUD, no sound, a camera that wanders.
+var attract := false
+
+## What the player at this screen would possess if they pressed the button now.
+var offered: Possessable = null
 
 var exchanges := 0
 var elapsed := 0.0
@@ -54,10 +56,15 @@ var _by_net_index := {}
 ## which online means it is only ever sent to that one client.
 var fragments := {}
 var fragment_target := 0
+var _body_fragments: Array = []       # client: the current body's, if we may know
 var front_door := Vector3.ZERO
 
 ## Everything solid the floor plan put down, in design units, for the bots' grid.
 var solid_rects: Array[Rect2] = []
+var wall_rects: Array[Rect2] = []
+var doorways: Array = []              # [{rect, vertical}], design units
+var manor: Manor
+var env: Environment
 var nav: Nav
 
 var _books: Array = []                # live Book nodes (server)
@@ -85,12 +92,15 @@ func _ready() -> void:
 		_build_front_door()
 		if is_server:
 			_place_fragments()
-	_hud = HudLayer.new()
-	_hud.world = self
-	add_child(_hud)
-	_pause = PauseMenu.new()
-	_pause.world = self
-	add_child(_pause)
+	if not attract:
+		_hud = HudLayer.new()
+		_hud.world = self
+		add_child(_hud)
+		_pause = PauseMenu.new()
+		_pause.world = self
+		add_child(_pause)
+		Sfx.music("game")
+	Sfx.muted = attract
 	# Nobody starts as the body; the first possession is won, not given.
 	_start_first_possession()
 
@@ -120,6 +130,46 @@ func viewer() -> Player:
 func viewer_is_body() -> bool:
 	var v := viewer()
 	return v != null and v.state == Player.State.BODY
+
+## Second person for whoever is at the screen: "You take", "Agatha takes".
+func vb(p: Player, third: String, second: String) -> String:
+	return second if p == viewer() and p.nick == "You" else third
+
+func menu_open() -> bool:
+	return _pause != null and _pause.is_open()
+
+func shake(amount: float, at: Vector3) -> void:
+	if camera == null or viewer() == null or attract:
+		return
+	camera.shake(amount * clampf(1.2 - flat_dist(at, camera.global_position) / 14.0, 0.0, 1.0))
+
+var _was_won := false
+
+## The parts of the picture that depend on whose eyes these are.
+func _tick_presentation(delta: float) -> void:
+	var me := viewer()
+	offered = me.nearest_possessable() if me != null and me.state == Player.State.GHOST else null
+	if me != null:
+		# The body has a lantern and not much else; the dead see far, and cold.
+		var body := me.state == Player.State.BODY
+		var k := 1.0 - exp(-3.0 * delta)
+		env.fog_density = lerpf(env.fog_density, 0.055 if body else 0.012, k)
+		env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.42 if body else 0.72, k)
+		env.ambient_light_color = env.ambient_light_color.lerp(
+			Color(0.52, 0.48, 0.70) if body else Color(0.36, 0.62, 0.86), k)
+		env.adjustment_saturation = lerpf(env.adjustment_saturation, 1.14 if body else 0.92, k)
+	if not attract and current_body_player != null:
+		# The music turns the screw as this possession nears its end, or the match does.
+		var heat := clampf(1.0 - current_body_player.sanity / 55.0, 0.0, 1.0)
+		if mode() == "koth":
+			heat = maxf(heat, clampf((current_body_player.body_time / Tuning.WIN_BODY_SECONDS - 0.7) * 3.0, 0.0, 1.0))
+		Sfx.heat(heat if winner == null else 0.0)
+	if winner != null and not _was_won:
+		_was_won = true
+		if not attract:
+			Sfx.music("")
+			Sfx.ui("win" if me == null or me == winner else "lose", 0.0)
+			Fx.burst(self, host_body.global_position + Vector3(0, 1.2, 0), winner.color, 120, 8.0, 0.25, 1.6, 0.5)
 
 # ---------------------------------------------------------------------------
 # What bots are allowed to notice
@@ -181,6 +231,8 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	_age_dust(delta)
+	manor.flicker(delta)
+	_tick_presentation(delta)
 	if mode() == "fragments":
 		_refresh_fragment_markers()
 	if Net.is_online:
@@ -201,9 +253,7 @@ func _process(delta: float) -> void:
 			for p in players:
 				if p.state == Player.State.BODY and p.body_time >= Tuning.WIN_BODY_SECONDS:
 					winner = p
-					push_log("%s WINS -- %ds of body time"
-						% [p.label(), int(Tuning.WIN_BODY_SECONDS)])
-	if Input.is_key_pressed(KEY_R) and winner != null:
+	if Input.is_key_pressed(KEY_R) and winner != null and not attract and not Net.is_online:
 		get_tree().reload_current_scene()
 	# Esc no longer quits outright -- PauseMenu owns it now.
 
@@ -245,7 +295,7 @@ func _start_first_possession() -> void:
 				first = p
 				break
 	_give_body_to(first)
-	push_log("%s starts with the body" % first.label())
+	push_log("%s %s with the body" % [first.label(), vb(first, "starts", "start")])
 
 func _give_body_to(p: Player) -> void:
 	current_body_player = p
@@ -293,7 +343,7 @@ func eject_body() -> void:
 
 	if best == old:
 		old.sanity = Tuning.SANITY_MAX
-		push_log("no successor -- %s keeps the body" % old.label())
+		push_log("No successor: %s %s the body" % [old.label(), vb(old, "keeps", "keep")])
 		_give_body_to(old)
 		return
 
@@ -304,9 +354,9 @@ func eject_body() -> void:
 		away = Vector3(cos(a), 0.0, sin(a))
 	old.leave_body(away)
 
-	var how := "%.0f dmg" % best_dmg if best_dmg > 0.0 else "nearest (no damage dealt)"
-	push_log("%s takes the body from %s -- %s, enters at %d sanity"
-		% [best.label(), old.label(), how, int(best.sanity)])
+	var how := "%.0f damage" % best_dmg if best_dmg > 0.0 else "nearest ghost"
+	push_log("%s %s the body from %s (%s)"
+		% [best.label(), vb(best, "takes", "take"), old.label().to_lower() if old.nick == "You" else old.label(), how])
 	_give_body_to(best)
 
 ## Drop a destroyed object from the world's registries. Anything that frees a
@@ -352,10 +402,17 @@ func push_log(line: String, quiet := false) -> void:
 ## leaving, and online it must be drawable by a client that is never told where
 ## that ghost is.
 func spawn_dust(pos: Vector3) -> void:
-	var puff := Vis.sphere(Tuning.DUST_SIZE, Color(0.85, 0.85, 0.95, 0.45), true)
-	puff.position = Vector3(pos.x, 0.12, pos.z)
+	if _dust_mesh == null:
+		_dust_mesh = QuadMesh.new()
+		_dust_mesh.material = Manor.shader_mat("soft", {"puff": true})
+	var puff := MeshInstance3D.new()
+	puff.mesh = _dust_mesh
+	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	puff.position = Vector3(pos.x + randf_range(-0.12, 0.12), 0.22, pos.z + randf_range(-0.12, 0.12))
 	add_child(puff)
 	_dust.append({"node": puff, "t": Tuning.DUST_LIFETIME, "pos": flat(pos)})
+
+static var _dust_mesh: QuadMesh
 
 func _age_dust(delta: float) -> void:
 	for i in range(_dust.size() - 1, -1, -1):
@@ -369,8 +426,13 @@ func _age_dust(delta: float) -> void:
 			continue
 		# Fade out while swelling, the same read the 2D puffs gave.
 		var a: float = clampf(d.t / Tuning.DUST_LIFETIME, 0.0, 1.0)
-		node.scale = Vector3.ONE * (1.0 + 1.6 * (1.0 - a))
-		Vis.set_color(node, Color(0.85, 0.85, 0.95, a * 0.45))
+		node.scale = Vector3.ONE * (0.35 + 0.65 * (1.0 - a))
+		node.position.y += delta * 0.25
+		node.set_instance_shader_parameter("tone", Color(0.62, 0.60, 0.68, a * 0.34))
+
+func book_landed(at: Vector3) -> void:
+	Sfx.at("book_hit", at, -1.0)
+	Fx.burst(self, at, Color(0.95, 0.9, 0.78, 0.7), 12, 2.6, 0.13, 0.7, -3.0, true)
 
 func register_book(b: Book) -> void:
 	b.net_id = _next_book_id
@@ -426,12 +488,12 @@ func _broadcast() -> void:
 ## Stats are a different matter: the damage race belongs on every HUD by design
 ## (ai/notes/Controls and HUD.md), so Sanity and damage totals go to everyone.
 func _snapshot_for(peer: int) -> Dictionary:
-	var viewer_is_body := current_body_player != null \
+	var peer_is_body := current_body_player != null \
 		and current_body_player.peer_id == peer
 
 	var ps := []
 	for p in players:
-		var hide := viewer_is_body and p.state != Player.State.BODY
+		var hide := peer_is_body and p.state != Player.State.BODY
 		var x := NAN
 		var z := NAN
 		if not hide:
@@ -447,7 +509,7 @@ func _snapshot_for(peer: int) -> Dictionary:
 		var occ := -1
 		if o.occupant != null:
 			# The body is told something is in there, never who.
-			occ = -2 if viewer_is_body else o.occupant.index
+			occ = -2 if peer_is_body else o.occupant.index
 		os.append([o.net_index, occ, o.net_state()])
 
 	var ks := []
@@ -469,6 +531,13 @@ func _snapshot_for(peer: int) -> Dictionary:
 			for f in fragments.get(owner.index, []):
 				fs.append([f.x, f.z])
 
+	# Ghosts also see the fragments the BODY is after: that is what lets them get
+	# ahead of it (ai/notes/Vision and Information.md).
+	var bfs := []
+	if mode() == "fragments" and not peer_is_body and current_body_player != null:
+		for f in fragments.get(current_body_player.index, []):
+			bfs.append([f.x, f.z])
+
 	var body_idx := -1
 	if current_body_player != null:
 		body_idx = current_body_player.index
@@ -480,7 +549,7 @@ func _snapshot_for(peer: int) -> Dictionary:
 		"b": [host_body.global_position.x, host_body.global_position.z,
 			body_idx, host_body.invulnerable()],
 		"p": ps, "o": os, "k": ks, "d": ds, "w": win_idx,
-		"f": fs, "ft": fragment_target,
+		"f": fs, "ft": fragment_target, "bf": bfs,
 	}
 
 func _player_for_peer(peer: int) -> Player:
@@ -495,6 +564,7 @@ func apply_snapshot(s: Dictionary) -> void:
 
 	var b: Array = s.b
 	host_body.global_position = Vector3(b[0], 0.0, b[1])
+	host_body.net_safe = b[3]
 	current_body_player = _player_at(b[2])
 	host_body.controller = current_body_player
 
@@ -534,6 +604,9 @@ func apply_snapshot(s: Dictionary) -> void:
 		for e in s.get("f", []):
 			mine.append(Vector3(e[0], 0.0, e[1]))
 		fragments[me.index] = mine
+	_body_fragments.clear()
+	for e in s.get("bf", []):
+		_body_fragments.append(Vector3(e[0], 0.0, e[1]))
 
 	_apply_books(s.k)
 	for d in s.d:
@@ -554,15 +627,16 @@ func _apply_books(list: Array) -> void:
 		seen[id] = true
 		var node: Node3D = _client_books.get(id)
 		if node == null or not is_instance_valid(node):
-			node = Vis.box(Vector3(0.3, 0.1, 0.22), Color(0.85, 0.78, 0.62))
+			node = Book.make_model(Vector3(sin(e[3]), 0, cos(e[3])))
 			add_child(node)
+			node.position = Vector3(e[1], Tuning.PROJECTILE_Y, e[2])
 			_client_books[id] = node
-		node.position = Vector3(e[1], Tuning.PROJECTILE_Y, e[2])
-		node.rotation.y = e[3]
+		node.position = node.position.lerp(Vector3(e[1], Tuning.PROJECTILE_Y, e[2]), 0.7)
 	for id in _client_books.keys():
 		if not seen.has(id):
 			var n = _client_books[id]
 			if is_instance_valid(n):
+				book_landed(n.global_position)
 				n.queue_free()
 			_client_books.erase(id)
 
@@ -570,32 +644,39 @@ func _apply_books(list: Array) -> void:
 # Construction
 # ---------------------------------------------------------------------------
 
-## Ambient light plus one angled sun. The sun is the whole reason to be in 3D
-## here: it puts a shadow on the floor beside every object, which is what makes
-## a top-down view read as solid rather than as flat shapes.
+## Lamplight does the work; this is the night it has to push back. The moon is
+## only for the shared-screen camera, which looks in through where the roof was.
 func _build_environment() -> void:
-	var env := Environment.new()
+	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.05, 0.04, 0.07)
+	env.background_color = Color(0.012, 0.012, 0.028)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.62, 0.60, 0.78)
-	env.ambient_light_energy = 0.55
+	env.ambient_light_color = Color(0.44, 0.46, 0.80)
+	env.ambient_light_energy = 0.34
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.25
+	env.glow_enabled = true
+	env.glow_intensity = 0.7
+	env.glow_bloom = 0.06
+	env.glow_hdr_threshold = 1.1
+	env.ssao_enabled = true
+	env.ssao_radius = 0.7
+	env.ssao_intensity = 2.6
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.09, 0.09, 0.17)
+	env.fog_density = 0.012
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.05
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52.0, -38.0, 0.0)
-	sun.light_energy = 1.15
-	sun.light_color = Color(1.0, 0.96, 0.88)
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 60.0
-	add_child(sun)
-
 ## Rects are in design units (the 2D build's pixel space) because the layout
 ## reads better that way; the conversion to metres happens here, once.
 func _add_wall(r: Rect2) -> void:
-	_add_block(r, Tuning.WALL_HEIGHT, Color(0.26, 0.23, 0.31), 2)
+	wall_rects.append(r)
+	_add_block(r, Tuning.WALL_HEIGHT)
 
 ## Manor furniture: solid, but not a wall.
 ##
@@ -603,16 +684,19 @@ func _add_wall(r: Rect2) -> void:
 ## taller than that stops them and becomes cover, while anything lower blocks
 ## the body and lets the books pass over. That is the whole difference between
 ## hiding behind the dining table and vaulting past a chaise.
-func _add_furniture(r: Rect2, height: float, col: Color) -> void:
-	_add_block(r, height, col, 2)
+##
+## `id` names the model scripts/manor.gd puts in this footprint.
+func _add_furniture(r: Rect2, height: float, id: String) -> void:
+	_add_block(r, height)
+	manor.furnish(id, r)
 
-func _add_block(r: Rect2, height: float, col: Color, layer: int) -> void:
+func _add_block(r: Rect2, height: float) -> void:
 	solid_rects.append(r)
 	var centre_du := r.position + r.size / 2.0
 	var size := Vector3(r.size.x * Tuning.S, height, r.size.y * Tuning.S)
 
 	var sb := StaticBody3D.new()
-	sb.collision_layer = layer
+	sb.collision_layer = 2
 	sb.collision_mask = 0
 	sb.position = Vector3(centre_du.x * Tuning.S, 0.0, centre_du.y * Tuning.S)
 	var cs := CollisionShape3D.new()
@@ -621,9 +705,6 @@ func _add_block(r: Rect2, height: float, col: Color, layer: int) -> void:
 	cs.shape = shape
 	cs.position.y = size.y / 2.0
 	sb.add_child(cs)
-	var mesh := Vis.box(size, col)
-	mesh.position.y = size.y / 2.0
-	sb.add_child(mesh)
 	add_child(sb)
 
 ## The solid runs left over when `gaps` are cut out of the span `from`..`to`.
@@ -644,11 +725,15 @@ static func _solid_runs(from: float, to: float, gaps: Array) -> Array:
 
 ## A wall running east-west at `z`, with doorway gaps given as x spans.
 func _wall_h(z: float, from_x: float, to_x: float, gaps: Array = []) -> void:
+	for g in gaps:
+		doorways.append({"rect": Rect2(g.x, z, g.y - g.x, Tuning.WALL_DU), "vertical": false})
 	for run in _solid_runs(from_x, to_x, gaps):
 		_add_wall(Rect2(run.x, z, run.y - run.x, Tuning.WALL_DU))
 
 ## A wall running north-south at `x`, with doorway gaps given as z spans.
 func _wall_v(x: float, from_z: float, to_z: float, gaps: Array = []) -> void:
+	for g in gaps:
+		doorways.append({"rect": Rect2(x, g.x, Tuning.WALL_DU, g.y - g.x), "vertical": true})
 	for run in _solid_runs(from_z, to_z, gaps):
 		_add_wall(Rect2(x, run.x, Tuning.WALL_DU, run.y - run.x))
 
@@ -701,29 +786,8 @@ const ROOMS := [
 	{"name": "Billiard Room", "rect": Rect2(1354, 524, 222, 352), "tint": Color(0.130, 0.150, 0.140)},
 ]
 
-func _build_floor() -> void:
-	var size := Vector3(Tuning.ROOM_W, 0.2, Tuning.ROOM_H)
-	var base := Vis.box(size, Color(0.10, 0.09, 0.12))
-	base.position = Vector3(Tuning.ROOM_W / 2.0, -size.y / 2.0, Tuning.ROOM_H / 2.0)
-	add_child(base)
-
-	# One tinted patch and one dim name per room. From directly above, a single
-	# flat floor turns a floor plan into a maze; the tints are what let you say
-	# "it went into the Scullery" instead of "it went left".
-	for r in ROOMS:
-		var rect: Rect2 = r.rect
-		var patch := Vis.box(Vector3(rect.size.x * Tuning.S, 0.04, rect.size.y * Tuning.S), r.tint)
-		var centre := rect.position + rect.size / 2.0
-		patch.position = Vector3(centre.x * Tuning.S, 0.01, centre.y * Tuning.S)
-		patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(patch)
-
-		var tag := Vis.label(r.name, Color(1, 1, 1, 0.16), 1.1)
-		tag.position = Vector3(centre.x * Tuning.S, 0.06, centre.y * Tuning.S)
-		add_child(tag)
-
 func _build_room() -> void:
-	_build_floor()
+	manor = Manor.new(self)
 	var W := Tuning.ROOM_W_DU
 	var H := Tuning.ROOM_H_DU
 	var t := Tuning.WALL_DU
@@ -771,36 +835,38 @@ func _build_furniture() -> void:
 	const LOW := 0.40               # body only; books pass over
 	const TALL := 1.30
 
-	const WOOD := Color(0.34, 0.24, 0.17)
-	const DARK_WOOD := Color(0.29, 0.20, 0.14)
-	const SOFT := Color(0.30, 0.25, 0.33)
-	const GREEN := Color(0.21, 0.32, 0.23)
-
 	# Library -- a reading table you have to walk around, into the shelves.
-	_add_furniture(Rect2(140, 150, 180, 90), TABLE, WOOD)
+	_add_furniture(Rect2(140, 150, 180, 90), TABLE, "library_table")
 	# Dining Room -- the long table. The room's whole job is to deny the middle.
-	_add_furniture(Rect2(520, 150, 320, 80), TABLE, WOOD)
+	_add_furniture(Rect2(520, 150, 320, 80), TABLE, "dining_table")
 	# Study -- a desk, which in a room this narrow is most of the floor.
-	_add_furniture(Rect2(990, 140, 140, 70), TABLE, DARK_WOOD)
+	_add_furniture(Rect2(990, 140, 140, 70), TABLE, "desk")
 	# Conservatory -- planting in the centre, a walk round the outside.
-	_add_furniture(Rect2(1320, 140, 160, 110), LOW, GREEN)
+	_add_furniture(Rect2(1320, 140, 160, 110), LOW, "planter")
 
 	# Kitchen -- counter down one wall, island off-centre, a lane between them.
-	_add_furniture(Rect2(30, 560, 55, 260), TABLE, DARK_WOOD)
-	_add_furniture(Rect2(150, 660, 170, 90), TABLE, WOOD)
+	_add_furniture(Rect2(24, 560, 61, 260), TABLE, "counter")
+	_add_furniture(Rect2(150, 660, 170, 90), TABLE, "island")
 
 	# Entrance Hall -- the stair fills the south wall, the centre table splits
 	# what is left, so the house's crossroads is never a clear run.
-	_add_furniture(Rect2(700, 762, 220, 110), TALL, DARK_WOOD)
-	_add_furniture(Rect2(760, 620, 100, 70), TABLE, WOOD)
+	_add_furniture(Rect2(700, 762, 220, 114), TALL, "stairs")
+	_add_furniture(Rect2(760, 620, 100, 70), TABLE, "hall_table")
 
 	# Drawing Room -- seating round the edge, middle deliberately clear. The
 	# sofas are low, so books cross the room even when the body cannot.
-	_add_furniture(Rect2(1075, 560, 120, 40), LOW, SOFT)
-	_add_furniture(Rect2(1075, 800, 120, 40), LOW, SOFT)
+	_add_furniture(Rect2(1075, 560, 120, 40), LOW, "sofa_n")
+	_add_furniture(Rect2(1075, 800, 120, 40), LOW, "sofa_s")
 
 	# Billiard Room -- the table, centred, with a squeeze down either side.
-	_add_furniture(Rect2(1400, 655, 120, 100), TABLE, GREEN)
+	_add_furniture(Rect2(1400, 655, 120, 100), TABLE, "billiards")
+
+	# The two hearths stand just proud of their walls.
+	_add_furniture(Rect2(24, 240, 12, 80), TALL, "hearth")
+	_add_furniture(Rect2(1318, 745, 12, 80), TALL, "hearth")
+	manor.build()
+	if not Settings.FANCY_LIGHT:
+		manor.set_shadows(false)
 
 func _build_objects() -> void:
 	# Placed so that every route through the house passes something. The
@@ -809,11 +875,12 @@ func _build_objects() -> void:
 	var defs := [
 		# --- the Gallery: the fastest way across, and the most watched -------
 		["box", 300, 410],          # north side, narrowing the west end
-		["clock", 640, 408],        # long-case clock; its aura covers the
+		["clock", 745, 408],        # long-case clock, clear of the Dining door it
+		                            # used to stand in front of; its aura covers the
 		                            # Dining and Hall doorways at once
 		["box", 980, 474],          # south side, opposite the Hall openings
 		["box", 1270, 410],
-		["shelf", 1540, 442],       # east end, firing the full length west
+		["shelf", 1562, 442, -90],  # east end, firing the full length west
 
 		# --- north range -----------------------------------------------------
 		["shelf", 110, 35],         # Library, against the north wall
@@ -830,9 +897,9 @@ func _build_objects() -> void:
 		["box", 115, 700],          # Kitchen, in the lane between counter and island
 		["box", 492, 640],          # Scullery -- a 3.4 m service room, so one
 		                            # box covers the whole of it
-		["clock", 620, 600],        # Entrance Hall
+		["clock", 612, 600, 90],    # Entrance Hall
 		["box", 980, 720],          # Hall, in the lane east of the stair
-		["shelf", 1300, 700],       # Drawing Room
+		["shelf", 1316, 700, -90],  # Drawing Room
 		["box", 1420, 575],         # Billiard Room
 	]
 	for d in defs:
@@ -851,6 +918,7 @@ func _build_objects() -> void:
 				c.setup(self, pos)
 				_clocks.append(c)
 				o = c
+		o.yaw = deg_to_rad(d[3]) if d.size() > 3 else 0.0
 		o.net_index = objects.size()
 		_by_net_index[o.net_index] = o
 		objects.append(o)
@@ -965,26 +1033,27 @@ func _build_body() -> void:
 	host_body.position = Vector3(820.0, 0.0, 575.0) * Tuning.S
 	add_child(host_body)
 
-## Straight down over the middle of the room, framing all 40 x 22.5 m of it.
-## Perspective rather than orthographic on purpose: the slight lean on objects
-## near the screen edge is what tells you they have height.
 func _build_camera() -> void:
-	camera = Camera3D.new()
-	camera.far = 200.0
+	camera = CameraRig.new()
 	add_child(camera)
-	apply_camera()
+	camera.setup(self, viewer() != null)
+	if attract:
+		camera.backdrop()
+	camera.make_current()
+	var me := viewer()
+	if me != null:
+		me.input.third_person = true
+	else:
+		# Looking down on everything at once needs a brighter, clearer house.
+		env.ambient_light_energy = 1.0
+		env.tonemap_exposure = 1.7 if attract else 1.25
+		env.fog_enabled = attract
 
 ## Re-read the camera knobs. Split out of construction so the Settings panel can
 ## call it on every slider tick and show the change against the real room.
 func apply_camera() -> void:
-	if camera == null:
-		return
-	var centre := Vector3(Tuning.ROOM_W / 2.0, 0.0, Tuning.ROOM_H / 2.0)
-	var tilt := deg_to_rad(Tuning.CAM_TILT_DEG)
-	camera.fov = Tuning.CAM_FOV
-	# Pivot back around the room centre, so any tilt keeps the room framed.
-	camera.position = centre + Vector3(0.0, cos(tilt), sin(tilt)) * Tuning.CAM_HEIGHT
-	camera.rotation = Vector3(-PI / 2.0 + tilt, 0.0, 0.0)
+	if camera != null and not camera.follow and not attract:
+		camera.overview()
 
 # ---------------------------------------------------------------------------
 # Memory Fragments mode
@@ -1033,39 +1102,35 @@ func _tick_fragments() -> void:
 		if World.flat_dist(host_body.global_position, mine[i]) <= FRAGMENT_PICKUP:
 			mine.remove_at(i)
 			holder.fragments_held += 1
-			push_log("%s recovers a memory -- %d of %d"
-				% [holder.label(), holder.fragments_held, fragment_target])
+			push_log("%s %s a memory, %d of %d"
+				% [holder.label(), vb(holder, "recovers", "recover"), holder.fragments_held, fragment_target])
 	# Set complete: the front door opens, and touching it ends the match.
 	if mine.is_empty() and holder.fragments_held >= fragment_target:
 		if World.flat_dist(host_body.global_position, front_door) <= 1.4:
 			winner = holder
-			push_log("%s ESCAPES through the front door" % holder.label())
+			push_log("%s %s through the front door" % [holder.label(), vb(holder, "escapes", "escape")])
 
+## The fragments this screen may show: your own while you are the body, and the
+## body's while you are a ghost, since that is where it has to go next.
 func fragments_for_local() -> Array:
-	# Online a client is only ever sent its own; offline, where one screen shows
-	# everything anyway, the useful set is whoever currently holds the body.
-	var me := viewer()
-	if Net.is_online or me != null:
-		return fragments.get(me.index, []) if me != null else []
 	if current_body_player == null:
 		return []
-	return fragments.get(current_body_player.index, [])
+	var me := viewer()
+	if not Net.is_online or is_server:
+		return fragments.get(current_body_player.index, [])
+	if me == null:
+		return []
+	return fragments.get(me.index, []) if me == current_body_player else _body_fragments
 
 func _build_front_door() -> void:
 	front_door = Vector3(640.0, 0.0, 862.0) * Tuning.S
-	var frame := Vis.box(Vector3(2.6, 2.0, 0.35), Color(0.55, 0.40, 0.20))
-	frame.position = front_door + Vector3(0.0, 1.0, 0.25)
-	add_child(frame)
-	var tag := Vis.label("Front Door", Color(1.0, 0.85, 0.55, 0.55), 0.85)
-	tag.position = front_door + Vector3(0.0, 2.4, 0.0)
-	add_child(tag)
 
 ## Markers for the fragments this screen is allowed to see. Rebuilt each frame
 ## rather than tracked, because online the set arrives in snapshots.
 func _refresh_fragment_markers() -> void:
 	var want: Array = fragments_for_local()
 	while _frag_markers.size() < want.size():
-		var m := Vis.sphere(0.22, Color(1.0, 0.88, 0.45, 0.85), true)
+		var m := _make_fragment()
 		add_child(m)
 		_frag_markers.append(m)
 	for i in _frag_markers.size():
@@ -1074,3 +1139,32 @@ func _refresh_fragment_markers() -> void:
 		if m.visible:
 			var bob: float = sin(Time.get_ticks_msec() / 320.0 + i) * 0.12
 			m.position = (want[i] as Vector3) + Vector3(0.0, 0.85 + bob, 0.0)
+			m.rotation.y = Time.get_ticks_msec() / 700.0 + i
+	# Picked one up: everybody hears it, which is the point of it being permanent.
+	var held := 0
+	for p in players:
+		held += p.fragments_held
+	if held > _seen_held:
+		Sfx.at("fragment", host_body.global_position, 3.0, 0.0)
+		Fx.burst(self, host_body.global_position + Vector3(0, 1, 0), Color(1.0, 0.8, 0.35), 40, 4.0, 0.16, 1.0, 1.0)
+	_seen_held = held
+
+var _seen_held := 0
+
+## A shard of memory: glass, lit from inside, and visible through walls to
+## anyone allowed to see it at all.
+func _make_fragment() -> Node3D:
+	var n := Node3D.new()
+	var s := Sculpt.new()
+	s.lathe(Sculpt.GLOW, Vector3.ZERO, [Vector2(0, -0.26), Vector2(0.13, 0.0), Vector2(0.13, 0.0), Vector2(0, 0.26)], Color(1.0, 0.72, 0.25), 5)
+	for i in 3:
+		var a := TAU * i / 3.0
+		s.lathe(Sculpt.GLOW, Vector3(sin(a) * 0.2, -0.08, cos(a) * 0.2), [Vector2(0, -0.1), Vector2(0.045, 0.0), Vector2(0.045, 0.0), Vector2(0, 0.1)], Color(1.0, 0.86, 0.5), 5)
+	s.node(n, Vector3.ZERO, false)
+	Fx.glow_through(n, true, Color(1.0, 0.75, 0.3))
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.78, 0.4)
+	l.light_energy = 1.1
+	l.omni_range = 3.2
+	n.add_child(l)
+	return n

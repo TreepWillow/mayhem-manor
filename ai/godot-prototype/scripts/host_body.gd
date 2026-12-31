@@ -17,15 +17,24 @@ var _dodge_blocked := false
 var _dodge_active := false
 var _roll_time := 0.0
 var _roll_dir := Vector3.ZERO
-var _hit_flash := 0.0
 var _bump_cd := 0.0
 
-var _mesh: MeshInstance3D
-var _nose: MeshInstance3D
+## Client only: the host says the body is mid-dodge.
+var net_safe := false
+
+var _model: BodyModel
+var _ring: MeshInstance3D
 var _shield: MeshInstance3D
 var _tag: Label3D
-var _pivot: Node3D
 var _facing := 0.0
+var _shown := Vector3.ZERO
+var _speed := 0.0
+var _seen_controller: Player = null
+var _last_sanity := 0.0
+var _was_safe := false
+var _rolling := false
+var _roll_view := 1.0
+var _glow_state := -1
 
 func setup(p_world: World) -> void:
 	world = p_world
@@ -54,20 +63,19 @@ func dodge_cooldown() -> float:
 	return _dodge_cd
 
 func invulnerable() -> bool:
-	return _iframes > 0.0
+	return _iframes > 0.0 or net_safe
 
 func _physics_process(delta: float) -> void:
 	# Clients take the body's position from the snapshot instead.
 	if not world.is_server:
-		_update_visual(delta)
 		return
 	if world.winner != null or controller == null:
+		velocity = Vector3.ZERO
 		return
 
 	var scaled := delta * world.time_scale_at(global_position)
 	var input := controller.input
 
-	_hit_flash = maxf(0.0, _hit_flash - delta)
 	_bump_cd = maxf(0.0, _bump_cd - scaled)
 	if _dodge_cd > 0.0:
 		_dodge_cd = maxf(0.0, _dodge_cd - scaled)
@@ -99,7 +107,6 @@ func _physics_process(delta: float) -> void:
 	position.y = 0.0
 
 	_handle_bumps()
-	_update_visual(delta)
 
 func _start_dodge(dir: Vector3) -> void:
 	_dodge_active = true
@@ -125,11 +132,11 @@ func take_damage(amount: float, from: Player) -> void:
 	if invulnerable():
 		_dodge_blocked = true          # a successful block, not a whiffed dodge
 		world.note_block(from)
+		blocked_effect()
 		return
 	controller.sanity -= amount
 	if from != null and from != controller:
 		from.damage_dealt += amount
-	_hit_flash = 0.25
 	world.note_hit(from, amount)
 	if controller.sanity <= 0.0:
 		controller.sanity = 0.0
@@ -152,42 +159,115 @@ func _handle_bumps() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_visual() -> void:
-	_pivot = Node3D.new()
-	add_child(_pivot)
+	_model = BodyModel.new()
+	add_child(_model)
+	_model.stepped.connect(func():
+		Sfx.at("step%d" % (1 + randi() % 4), _shown, -9.0, 0.12))
 
-	_mesh = Vis.cylinder(Tuning.BODY_RADIUS, Tuning.BODY_HEIGHT, Color(0.93, 0.90, 0.84))
-	_mesh.position.y = Tuning.BODY_HEIGHT / 2.0
-	_pivot.add_child(_mesh)
+	_ring = Vis.ring(0.46, 0.60, Color(1, 1, 1, 0.5))
+	_ring.position.y = 0.035
+	_ring.set_meta("no_glow", true)
+	add_child(_ring)
 
-	# Which way the body is facing. The 2D build did not show this; in 3D it is
-	# free and it makes a roll readable.
-	_nose = Vis.box(Vector3(0.16, 0.16, 0.26), Color(0.2, 0.18, 0.22))
-	_nose.position = Vector3(0.0, Tuning.BODY_HEIGHT * 0.78, Tuning.BODY_RADIUS * 0.9)
-	_pivot.add_child(_nose)
-
-	_shield = Vis.sphere(Tuning.BODY_RADIUS * 1.55, Color(1, 1, 1, 0.3), true)
-	_shield.position.y = Tuning.BODY_HEIGHT / 2.0
+	_shield = Vis.sphere(0.95, Color(1, 1, 1, 0.16), true)
+	_shield.material_override = Manor.shader_mat("bubble")
+	_shield.position.y = 0.75
 	_shield.visible = false
+	_shield.set_meta("no_glow", true)
 	add_child(_shield)
 
-	_tag = Vis.label("BODY", Color(1, 1, 1, 0.9), 0.85)
-	_tag.position.y = Tuning.BODY_HEIGHT + 0.5
+	_tag = Vis.tag("", Color.WHITE)
+	_tag.position.y = 2.05
 	add_child(_tag)
+	_shown = position
 
-func _update_visual(delta: float) -> void:
-	var base := Color(0.93, 0.90, 0.84)
-	if controller != null:
-		base = controller.color.lerp(Color.WHITE, 0.45)
-	if _hit_flash > 0.0:
-		base = base.lerp(Color(1, 0.25, 0.25), _hit_flash / 0.25)
-	Vis.set_color(_mesh, base)
+## Where to draw the body: between snapshots online, exactly where it is otherwise.
+func smooth_position() -> Vector3:
+	return _shown
 
-	_shield.visible = invulnerable()
-	_tag.text = "BODY " + controller.label() if controller != null else "BODY"
+func pace() -> float:
+	return _speed
 
-	# Face the direction of travel; snap to the roll while rolling.
-	var dir := _roll_dir if _roll_time > 0.0 else World.flat(velocity)
-	if dir.length_squared() > 0.0001:
-		var want := atan2(dir.x, dir.z)
-		_facing = lerp_angle(_facing, want, clampf(delta * 14.0, 0.0, 1.0))
-	_pivot.rotation.y = _facing
+## Everything here is worked out from state a client also has, so the host and
+## every client see and hear the same thing.
+func _process(delta: float) -> void:
+	if _model == null or world == null:
+		return
+	var was := _shown
+	if world.is_server:
+		# Between physics ticks, so a fast display does not show 60 Hz steps.
+		_shown = global_position + velocity * Engine.get_physics_interpolation_fraction() \
+			* get_physics_process_delta_time()
+		if world.winner != null:
+			_shown = global_position
+	elif _shown.distance_to(global_position) > 3.0:
+		_shown = global_position
+	else:
+		_shown = _shown.lerp(global_position, 1.0 - exp(-16.0 * delta))
+	var step := World.flat(_shown - was)
+	if delta > 0.0 and step.length() < 3.0:
+		_speed = lerpf(_speed, step.length() / delta, 1.0 - exp(-14.0 * delta))
+	if step.length() > 0.004:
+		_facing = lerp_angle(_facing, atan2(step.x, step.z), 1.0 - exp(-13.0 * delta))
+	var off := _shown - global_position
+	_model.position = off
+	_model.rotation.y = _facing
+	_ring.position = Vector3(off.x, 0.035, off.z)
+	_shield.position = off + Vector3(0, 0.75, 0)
+	_tag.position = off + Vector3(0, 2.05, 0)
+
+	# --- a new tenant ---
+	if controller != _seen_controller:
+		var first := _seen_controller == null
+		_seen_controller = controller
+		_last_sanity = controller.sanity if controller != null else 0.0
+		if controller != null:
+			var col := controller.color
+			_model.dress(controller.body_role_id, col)
+			Vis.set_color(_ring, Color(col.r, col.g, col.b, 0.5))
+			_tag.text = controller.label()
+			_tag.modulate = col.lerp(Color.WHITE, 0.4)
+			_glow_state = -1
+			if not first:
+				Sfx.at("transfer", _shown, 3.0, 0.0)
+				Fx.burst(world, _shown + Vector3(0, 1, 0), col, 60, 6.0, 0.22, 0.9, 1.0)
+				Fx.ring(world, _shown, col, 5.0, 0.7)
+				Fx.flash(world, _shown + Vector3(0, 1.2, 0), col, 9.0, 0.5)
+				world.shake(0.7, _shown)
+
+	if controller == null:
+		return
+	# --- damage ---
+	var lost := _last_sanity - controller.sanity
+	_last_sanity = controller.sanity
+	if lost > 1.5:
+		_model.flinch()
+		Sfx.at("hurt", _shown, 1.0)
+		Fx.burst(world, _shown + Vector3(0, 1.1, 0), Color(1.0, 0.25, 0.2), 22, 4.5, 0.15)
+		Fx.number(world, _shown + Vector3(randf_range(-0.2, 0.2), 1.9, 0), "-%d" % roundi(lost), Color(1.0, 0.45, 0.35))
+		world.shake(0.25 + lost * 0.025, _shown)
+	# --- dodge ---
+	var safe := invulnerable()
+	if safe and not _was_safe:
+		_roll_view = 0.0
+		_rolling = _speed > 1.0
+		Sfx.at("dodge", _shown, -2.0)
+		Fx.burst(world, _shown + Vector3(0, 0.15, 0), Color(0.75, 0.7, 0.62, 0.35), 12, 1.8, 0.5, 0.6, 0.3, true)
+	_was_safe = safe
+	_roll_view += delta / 0.36
+	_shield.visible = safe
+	_model.animate(delta, _speed, _roll_view if _rolling and _roll_view < 1.0 else -1.0, controller.sanity)
+
+	# Ghosts can see the body anywhere on the map, so for them it glows through
+	# walls in its driver's colour. Redder as it gets close to giving out.
+	var v := world.viewer()
+	var want := 1 if v != null and v.state != Player.State.BODY else 0
+	if want != _glow_state:
+		_glow_state = want
+		Fx.glow_through(_model, want == 1, controller.color)
+	_tag.visible = not world.viewer_is_body() and not world.attract
+
+func blocked_effect() -> void:
+	Sfx.at("block", _shown, 1.0)
+	Fx.burst(world, _shown + Vector3(0, 1.0, 0), Color(0.8, 0.95, 1.0), 26, 5.0, 0.14)
+	Fx.ring(world, _shown, Color(0.8, 0.95, 1.0), 2.2, 0.35)

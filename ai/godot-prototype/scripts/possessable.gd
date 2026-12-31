@@ -23,9 +23,20 @@ var net_index := -1
 var net_anonymous := false
 var display_name := "Object"
 var radius := 26.0 * Tuning.S
+## Which way it faces when nobody is swinging it. 0 is towards +Z.
+var yaw := 0.0
+
+## What the occupant's HUD shows about this object.
+var status := ""
 
 var _halo: MeshInstance3D
 var _label: Label3D
+var _skin: Array[MeshInstance3D] = []
+var _eyes: Array[MeshInstance3D] = []
+var _was_haunted := false
+var _shown_haunt := Color(0, 0, 0, 0)
+var _shown_charge := 0.0
+var _through := false
 
 func setup(p_world: World, pos: Vector3) -> void:
 	world = p_world
@@ -38,6 +49,7 @@ func _ready() -> void:
 	_halo = Vis.ring(radius + 0.10, radius + 0.22, Color(1, 1, 1, 0.55))
 	_halo.position.y = 0.03
 	_halo.visible = false
+	_halo.set_meta("no_glow", true)
 	add_child(_halo)
 
 	_label = Vis.label(display_name, Color(1, 1, 1, 0.45), 0.7)
@@ -146,7 +158,8 @@ func body() -> HostBody:
 	return world.host_body
 
 func hit_body(amount: float) -> void:
-	if world.host_body == null:
+	# A client draws the swing but the host decides whether it landed.
+	if world.host_body == null or not world.is_server:
 		return
 	var scaled := amount
 	if occupant != null:
@@ -168,19 +181,76 @@ func is_haunted() -> bool:
 func occupant_known() -> bool:
 	return occupant != null and not world.viewer_is_body()
 
-## Refresh the halo and the label. `extra` carries whatever the occupant needs
-## to read off the object itself -- ammo, cooldowns -- which in 2D was a second
-## `draw_string` call per object.
-func update_common(extra := "") -> void:
-	if _halo != null:
-		_halo.visible = is_haunted()
-		if occupant_known():
-			Vis.set_color(_halo, Color(occupant.color.r, occupant.color.g,
-				occupant.color.b, 0.55))
-		elif is_haunted():
-			# Something is wrong with this object; the body does not get to know
-			# whose colour it is.
-			Vis.set_color(_halo, Color(0.85, 0.85, 0.90, 0.5))
-	if _label != null:
+## The middle of the thing as drawn, for a camera to hang behind.
+func anchor() -> Vector3:
+	return global_position
+
+## Refresh everything that says what is going on in here. `extra` carries what
+## the occupant needs to read -- ammo, cooldowns -- and `charge` is how far
+## through a wind-up it is, 0..1.
+func update_common(extra := "", charge := 0.0) -> void:
+	status = extra
+	var haunted := is_haunted()
+	var col := Color(0.72, 0.80, 0.95)        # somebody; the body never learns who
+	if occupant_known():
+		col = occupant.color
+	if haunted != _was_haunted:
+		_was_haunted = haunted
+		if haunted:
+			Sfx.at("creak", global_position, -4.0)
+			Fx.burst(world, global_position + Vector3(0, 0.9, 0), col, 18, 2.0, 0.16, 0.7, 1.5)
+	_halo.visible = haunted
+	if haunted:
+		Vis.set_color(_halo, Color(col.r, col.g, col.b, 0.5))
+	# Offered: the thing you would climb into if you pressed the button now.
+	var me := world.viewer()
+	var offered: bool = me != null and world.offered == self
+	var want := Color(col.r, col.g, col.b, 0.75 if occupant_known() else 0.45) if haunted \
+		else (Color(1.0, 0.92, 0.7, 0.55) if offered else Color(0, 0, 0, 0))
+	if want != _shown_haunt or absf(charge - _shown_charge) > 0.01:
+		_shown_haunt = want
+		_shown_charge = charge
+		for m in _skin:
+			if is_instance_valid(m):
+				m.set_instance_shader_parameter("haunt", want)
+				m.set_instance_shader_parameter("charge", charge)
+	# Ghosts can see each other anywhere, furniture or no.
+	var through: bool = occupant_known() and me != null and occupant != me
+	if through != _through:
+		_through = through
+		Fx.glow_through(self, through, col)
+	for e in _eyes:
+		e.visible = haunted
+		if haunted:
+			var m := e.material_override as StandardMaterial3D
+			m.albedo_color = col.lerp(Color.WHITE, 0.45) * (2.2 + charge * 3.0)
+			# A slow blink, out of step with every other object in the room.
+			var t := fmod(Time.get_ticks_msec() / 1000.0 + float(net_index) * 1.7, 4.3)
+			e.scale.y = 0.12 if t < 0.13 else 1.0 + charge * 0.5
+	_label.visible = world.viewer() == null and not world.attract
+	if _label.visible:
 		_label.text = display_name if extra.is_empty() else "%s  %s" % [display_name, extra]
 		_label.modulate = Color(1, 1, 1, 0.75) if occupant_known() else Color(1, 1, 1, 0.45)
+
+## A pair of slanted, glowing eyes that open when something moves in.
+func _add_eyes(parent: Node3D, at: Vector3, apart: float, size: float, turn := 0.0) -> void:
+	var mi := MeshInstance3D.new()
+	var s := Sculpt.new()
+	for k in [-1.0, 1.0]:
+		s.ball(Sculpt.PAINT, Vector3(k * apart, 0, 0), Vector3(size, size * 0.62, size * 0.35), Color.WHITE, 12, Basis(Vector3.BACK, k * 0.42))
+	mi.mesh = s.mesh()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = m
+	mi.position = at
+	mi.rotation.y = turn
+	mi.visible = false
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_meta("no_glow", true)
+	parent.add_child(mi)
+	_eyes.append(mi)
+
+## Furniture trembles a little when it is not alone. Applied to a model node.
+func _tremble(strength: float) -> Vector3:
+	var t := Time.get_ticks_msec() / 1000.0 + net_index * 3.1
+	return Vector3(sin(t * 39.0), 0, sin(t * 43.0 + 2.0)) * strength

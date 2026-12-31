@@ -190,6 +190,19 @@ func sheet(kind: int, origin: Vector3, u: Vector3, v: Vector3, n: Vector3, col: 
 	_tri(b, base, base + 2, base + 3)
 	return self
 
+## Any four corners, in order round the edge, facing `n`.
+func quad(kind: int, p: Array, n: Vector3, col: Color) -> Sculpt:
+	var b := _get_buf(kind)
+	var base := b.v.size()
+	for q in p:
+		b.v.append(q)
+		b.n.append(n)
+		b.c.append(col.srgb_to_linear())
+		b.t.append(Vector2(q.x + q.y, q.z))
+	_tri(b, base, base + 1, base + 2)
+	_tri(b, base, base + 2, base + 3)
+	return self
+
 func mesh() -> ArrayMesh:
 	var m := ArrayMesh.new()
 	for kind in _buf:

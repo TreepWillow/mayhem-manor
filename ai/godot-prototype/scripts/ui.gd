@@ -4,16 +4,25 @@ extends RefCounted
 ## Menu widget factories, built in code for the same reason scripts/vis.gd is:
 ## no .tres themes and no imported art to keep in sync while the design moves.
 ##
-## The palette is the game's own -- the manor's bruised purples, with the Clock
-## aura's blue as the accent.
+## The palette is the house's own: aubergine and soot, with gilt for anything
+## that wants your attention.
 
-const BG := Color(0.055, 0.048, 0.075)
-const PANEL := Color(0.105, 0.095, 0.135)
-const PANEL_EDGE := Color(0.26, 0.23, 0.34)
-const ACCENT := Color(0.62, 0.70, 1.00)
-const TEXT := Color(0.93, 0.91, 0.96)
-const DIM := Color(1, 1, 1, 0.42)
-const WARN := Color(1.0, 0.82, 0.45)
+const BG := Color(0.040, 0.024, 0.045)
+const PANEL := Color(0.075, 0.045, 0.070, 0.94)
+const PANEL_EDGE := Color(0.52, 0.38, 0.20)
+const ACCENT := Color(0.93, 0.72, 0.38)
+const TEXT := Color(0.95, 0.90, 0.82)
+const DIM := Color(0.95, 0.90, 0.82, 0.52)
+const WARN := Color(1.0, 0.72, 0.42)
+
+static func title_font() -> Font:
+	return preload("res://fonts/NotoSerifDisplay-Black.ttf")
+
+static func head_font() -> Font:
+	return preload("res://fonts/NotoSerifDisplay-Bold.ttf")
+
+static func body_font() -> Font:
+	return ThemeDB.fallback_font
 
 static func flat(bg: Color, edge := Color(0, 0, 0, 0), edge_px := 0,
 		radius := 6, margin := 10) -> StyleBoxFlat:
@@ -53,8 +62,17 @@ static func label(text: String, size := 15, col := TEXT) -> Label:
 	return l
 
 static func title(text: String) -> Label:
-	var l := label(text, 46, TEXT)
+	var l := label(text, 84, TEXT)
+	l.add_theme_font_override("font", title_font())
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	l.add_theme_constant_override("shadow_offset_y", 4)
+	l.add_theme_constant_override("shadow_outline_size", 10)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
+static func heading(text: String) -> Label:
+	var l := label(text, 30, ACCENT)
+	l.add_theme_font_override("font", head_font())
 	return l
 
 static func note(text: String) -> Label:
@@ -66,17 +84,20 @@ static func button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(0, 42)
-	b.add_theme_font_size_override("font_size", 17)
+	b.add_theme_font_override("font", head_font())
+	b.add_theme_font_size_override("font_size", 19)
 	b.add_theme_color_override("font_color", TEXT)
 	b.add_theme_color_override("font_hover_color", Color.WHITE)
 	b.add_theme_color_override("font_focus_color", Color.WHITE)
 	b.add_theme_color_override("font_pressed_color", ACCENT)
-	b.add_theme_stylebox_override("normal", flat(Color(0.15, 0.14, 0.19), PANEL_EDGE, 1))
-	b.add_theme_stylebox_override("hover", flat(Color(0.22, 0.21, 0.30), ACCENT, 1))
-	b.add_theme_stylebox_override("pressed", flat(Color(0.12, 0.12, 0.18), ACCENT, 2))
+	b.add_theme_stylebox_override("normal", flat(Color(0.12, 0.07, 0.10, 0.90), PANEL_EDGE, 1))
+	b.add_theme_stylebox_override("hover", flat(Color(0.26, 0.13, 0.14, 0.95), ACCENT, 1))
+	b.add_theme_stylebox_override("pressed", flat(Color(0.08, 0.04, 0.06, 0.95), ACCENT, 2))
 	# Focus is how a gamepad or the arrow keys show where they are, so it has to
 	# be as loud as hover, not a hairline.
-	b.add_theme_stylebox_override("focus", flat(Color(0.22, 0.21, 0.30, 0.0), ACCENT, 2))
+	b.mouse_entered.connect(func(): Sfx.ui("hover", -10.0))
+	b.pressed.connect(func(): Sfx.ui("click", -4.0))
+	b.add_theme_stylebox_override("focus", flat(Color(0, 0, 0, 0), ACCENT, 2))
 	return b
 
 static func slider(k: Dictionary) -> HSlider:

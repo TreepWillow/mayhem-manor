@@ -43,7 +43,7 @@ func _build() -> void:
 	col.add_theme_constant_override("separation", 9)
 	panel.add_child(col)
 
-	var heading := Ui.label("PAUSED", 26)
+	var heading := Ui.heading("Paused")
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(heading)
 	col.add_child(Ui.spacer(8))
@@ -54,7 +54,8 @@ func _build() -> void:
 
 	_add_button("Resume", close)
 	_add_button("Settings", _open_settings)
-	_add_button("Restart match", _restart)
+	if not Net.is_online:
+		_add_button("Restart match", _restart)
 	_add_button("Quit to menu", _to_menu)
 	_add_button("Quit to desktop", func(): get_tree().quit())
 
@@ -77,7 +78,9 @@ func open() -> void:
 	if is_open():
 		return
 	_root.visible = true
-	get_tree().paused = true
+	# Online the match belongs to everyone, so the menu opens over a live game.
+	get_tree().paused = not Net.is_online
+	Sfx.ui("click")
 	_focus_first()
 
 func close() -> void:
@@ -97,7 +100,8 @@ func _open_settings() -> void:
 	# Live preview: the camera sliders are only judgable against the real room.
 	_settings.changed.connect(func(_key: String):
 		if world != null:
-			world.apply_camera())
+			world.apply_camera()
+			world.manor.set_shadows(Settings.FANCY_LIGHT))
 	_settings.closed.connect(_focus_first)
 	_root.add_child(_settings)
 
@@ -107,6 +111,8 @@ func _restart() -> void:
 
 func _to_menu() -> void:
 	get_tree().paused = false
+	if Net.is_online:
+		Net.leave()
 	get_tree().change_scene_to_file(MENU_SCENE)
 
 # ---------------------------------------------------------------------------
