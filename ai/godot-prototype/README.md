@@ -345,8 +345,8 @@ directly.
 | Dodge | 0.5s i-frames; 1s cooldown on a block, 5s on a miss; directional = roll |
 | Possession | Contact range, first-come, one object per ghost, no displacement |
 | Dust particles | Emitted when running, not walking |
-| 3 maps | The Old Manor, the Nursery Wing, the Cellars |
-| 16 object types | 36 to 48 of them per map; see **The objects** |
+| 4 maps | The Old Manor, the Nursery Wing, the Cellars, the Great House |
+| 16 object types | 36 to 48 of them per map, 214 in the Great House; see **The objects** |
 
 ## The maps
 
