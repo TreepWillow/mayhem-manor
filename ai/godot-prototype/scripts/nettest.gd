@@ -26,6 +26,7 @@ func check(cond: bool, what: String) -> void:
 		print("  FAIL  [%s] %s" % [tag, what])
 
 func _ready() -> void:
+	Settings.ignore_saved = true
 	tag = OS.get_environment("NET_ROLE")
 	CameraRig.FIRST_PERSON = tag == "client"      # must make no difference to the host
 	Net.match_started.connect(func():
@@ -105,7 +106,21 @@ func _host() -> void:
 	_first(ObjCandle).destroy()
 	world.dim_left = 5.0
 	Tuning.GAME_SPEED = 0.8
+	Tuning.WIN_BODY_SECONDS = 90.0
+	Net.rules_changed()
 	await _wait(4.0)
+
+	# The client goes home in the middle of the match, still holding the body.
+	Tuning.GAME_SPEED = 1.0
+	for i in 600:
+		if Net.count() == 1:
+			break
+		await _wait(0.02)
+	await _wait(0.2)
+	check(Net.count() == 1, "the client left")
+	check(world.current_body_player == me, "so the body passed to somebody who is still here")
+	world.eject_body()
+	check(world.current_body_player == me, "and can never go back to an empty chair")
 
 func _client() -> void:
 	await _wait(0.5)
@@ -159,6 +174,19 @@ func _client() -> void:
 	check(_first(ObjCandle) == null, "a candle that melted there is gone here")
 	check(is_equal_approx(Engine.time_scale, 0.8), "the host's game speed applies here")
 	check(world.dim_left > 0.0, "and a snuffed lamp blinds the body here")
+	check(Tuning.WIN_BODY_SECONDS == 90.0, "and so do the rest of the host's rules")
+	var panel := SettingsPanel.new()
+	add_child(panel)
+	var speed: Dictionary = panel._rows.filter(func(r): return r.knob.key == "game_speed")[0]
+	var look: Dictionary = panel._rows.filter(func(r): return r.knob.key == "look")[0]
+	check(not speed.control.editable and look.control.editable, "a guest cannot move the game speed, only their own comfort settings")
+	panel._apply(speed.knob, 1.5)
+	panel._on_reset()
+	check(is_equal_approx(Tuning.GAME_SPEED, 0.8), "not even with Reset to defaults")
+	panel.queue_free()
+	Net.leave()
+	check(Tuning.GAME_SPEED == 1.0 and Tuning.WIN_BODY_SECONDS == 60.0, "leaving puts their own numbers back")
+	await _wait(0.3)
 
 func _first(script: Script):
 	for o in world.objects:

@@ -49,7 +49,7 @@ static var MOVE_SPEED := 0.75             # GUESS                               
 ## The whole match, attacks and cooldowns included. Online, the host's counts.
 static var GAME_SPEED := 1.0              #                                       [settings]
 const BODY_SPEED := 250.0 * S             # GUESS
-const GHOST_WALK_SPEED := 175.0 * S       # GUESS
+const GHOST_WALK_SPEED := 275.0 * S       # just faster than the body (designer, 2026-12-31)
 const GHOST_RUN_SPEED := 330.0 * S        # GUESS (running leaves dust)
 const DUST_INTERVAL := 0.055              # GUESS
 const DUST_LIFETIME := 0.9                # GUESS

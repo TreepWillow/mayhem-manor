@@ -10,10 +10,12 @@ extends Node
 ## body's client to never be SENT ghost positions rather than merely to not draw
 ## them; anything a client is told can be read out of it.
 ##
-## TRANSPORT: ENet. Steam is a drop-in at exactly one place -- see make_peer()
-## below -- because GodotSteam's SteamMultiplayerPeer implements the same
-## MultiplayerPeer interface that Godot's high-level RPCs sit on.
+## TRANSPORT: whatever MultiplayerPeer it is handed. host_lobby() and join_lobby()
+## make an ENet one, for playing by address; scripts/steam_link.gd makes a Steam
+## one and calls host_with() or join_with(). Nothing past that point can tell.
 
+## Raise this whenever two copies of the game stop being able to play together.
+const VERSION := 1
 const PORT := 7717
 const MAX_PLAYERS := 8           # ai/notes: the design targets 2-8
 const SERVER_ID := 1
@@ -21,6 +23,8 @@ const SERVER_ID := 1
 signal lobby_changed()
 signal match_started()
 signal left(reason: String)
+## Every time a connection is dropped, by us or by them.
+signal closed()
 
 ## Peer id -> {name, body_role, ghost_role, ready}
 var players := {}
@@ -55,51 +59,41 @@ func _ready() -> void:
 # Transport
 # ---------------------------------------------------------------------------
 
-## The one function Steam replaces.
-##
-## With GodotSteam installed, hosting becomes:
-##     var peer := SteamMultiplayerPeer.new()
-##     peer.create_host(0)                 # plus Steam.createLobby(...)
-## and joining becomes peer.create_client(host_steam_id, 0), driven by the
-## lobby id that arrives through Steam's friend-invite / join-game callback.
-## Everything above this line is unchanged, because both are MultiplayerPeer.
-##
-## Not wired up here: GodotSteam is a native GDExtension that is not in this
-## project, and friend invites cannot be exercised without two Steam accounts.
-## See the README section "Going through Steam".
-static func make_peer() -> ENetMultiplayerPeer:
-	return ENetMultiplayerPeer.new()
-
-static func steam_available() -> bool:
-	return ClassDB.class_exists("SteamMultiplayerPeer")
-
 func host_lobby(player_name: String) -> String:
 	leave()
-	local_name = player_name
-	var peer := make_peer()
+	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(PORT, MAX_PLAYERS)
 	if err != OK:
 		return "Could not open port %d (error %d)." % [PORT, err]
-	multiplayer.multiplayer_peer = peer
-	is_online = true
-	is_host = true
-	players = {}
-	_add_player(SERVER_ID, player_name)
-	config.first_body = 0
-	lobby_changed.emit()
+	host_with(peer, player_name)
 	return ""
 
 func join_lobby(address: String, player_name: String) -> String:
 	leave()
-	local_name = player_name
-	var peer := make_peer()
+	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(address.strip_edges(), PORT)
 	if err != OK:
 		return "Could not dial %s (error %d)." % [address, err]
+	join_with(peer, player_name)
+	return ""
+
+func host_with(peer: MultiplayerPeer, player_name: String) -> void:
+	local_name = player_name
+	multiplayer.multiplayer_peer = peer
+	is_online = true
+	is_host = true
+	_seen = {}
+	players = {}
+	_add_player(SERVER_ID, player_name)
+	config.first_body = 0
+	lobby_changed.emit()
+
+func join_with(peer: MultiplayerPeer, player_name: String) -> void:
+	local_name = player_name
 	multiplayer.multiplayer_peer = peer
 	is_online = true
 	is_host = false
-	return ""
+	_seen = {}
 
 func leave() -> void:
 	if multiplayer.multiplayer_peer != null \
@@ -109,6 +103,8 @@ func leave() -> void:
 	is_online = false
 	is_host = false
 	players = {}
+	Settings.give_back()
+	closed.emit()
 
 func local_id() -> int:
 	if not is_online:
@@ -138,6 +134,7 @@ func _on_peer_connected(id: int) -> void:
 	if not players.has(id):
 		_add_player(id, "Joining...")
 	_push_lobby()
+	SteamLink.vet(id)
 
 func _on_peer_disconnected(id: int) -> void:
 	if not is_host:
@@ -146,6 +143,8 @@ func _on_peer_disconnected(id: int) -> void:
 	if config.first_body == id:
 		config.first_body = 0
 	_push_lobby()
+	if world != null:
+		world.player_left(id)
 
 func _on_connected() -> void:
 	_introduce.rpc_id(SERVER_ID, local_name)
@@ -209,11 +208,13 @@ func _set_ready(flag: bool) -> void:
 func _lobby_sync(p: Dictionary, c: Dictionary) -> void:
 	players = p
 	config = c
+	Settings.borrow(c.get("rules", {}))
 	lobby_changed.emit()
 
 func _push_lobby() -> void:
 	if not is_host:
 		return
+	config["rules"] = Settings.rules()
 	_lobby_sync.rpc(players, config)
 	lobby_changed.emit()
 
@@ -249,26 +250,44 @@ func set_config(key: String, value: Variant) -> void:
 	config[key] = value
 	_push_lobby()
 
+## The host moved something in Settings. Everybody else follows, mid-match too.
+func rules_changed() -> void:
+	if is_online and is_host:
+		_push_lobby()
+
 # ---------------------------------------------------------------------------
 # In-match traffic
 # ---------------------------------------------------------------------------
 
+## Both of these are sent many times a second and only the newest matters. They are
+## numbered here because not every transport keeps unreliable messages in order.
+var _seen := {}
+var _sent := 0
+
+func _stale(from: int, n: int) -> bool:
+	if n <= _seen.get(from, 0):
+		return true
+	_seen[from] = n
+	return false
+
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _player_input(move: Vector2, aim: Vector2, buttons: int) -> void:
-	if not is_host or world == null:
+func _player_input(n: int, move: Vector2, aim: Vector2, buttons: int) -> void:
+	if not is_host or world == null or _stale(multiplayer.get_remote_sender_id(), n):
 		return
 	world.receive_input(multiplayer.get_remote_sender_id(), move, aim, buttons)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _snapshot(snap: Dictionary) -> void:
-	if world != null:
+func _snapshot(n: int, snap: Dictionary) -> void:
+	if world != null and not _stale(SERVER_ID, n):
 		world.apply_snapshot(snap)
 
 func send_input(move: Vector2, aim: Vector2, buttons: int) -> void:
-	_player_input.rpc_id(SERVER_ID, move, aim, buttons)
+	_sent += 1
+	_player_input.rpc_id(SERVER_ID, _sent, move, aim, buttons)
 
 func send_snapshot(peer: int, snap: Dictionary) -> void:
-	_snapshot.rpc_id(peer, snap)
+	_sent += 1
+	_snapshot.rpc_id(peer, _sent, snap)
 
 # ---------------------------------------------------------------------------
 # Starting the match

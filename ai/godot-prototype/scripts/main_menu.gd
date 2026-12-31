@@ -114,6 +114,20 @@ func _open_online() -> void:
 	var err := Ui.label("", 13, Ui.WARN)
 	err.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
+	# --- with Steam friends ---
+	col.add_child(Ui.label("With Steam friends", 15, Ui.ACCENT))
+	_steam_box = VBoxContainer.new()
+	_steam_box.add_theme_constant_override("separation", 9)
+	col.add_child(_steam_box)
+	_steam_name = name_edit
+	_steam_err = err
+	SteamLink.failed.connect(_on_steam_failed)
+	_online.tree_exiting.connect(func(): SteamLink.failed.disconnect(_on_steam_failed))
+	_build_steam_box()
+	col.add_child(Ui.rule())
+
+	# --- by address ---
+	col.add_child(Ui.label("Without Steam, by address", 15, Ui.ACCENT))
 	var host_btn := Ui.button("Host a lobby")
 	host_btn.pressed.connect(func():
 		var e := Net.host_lobby(name_edit.text.strip_edges())
@@ -122,13 +136,11 @@ func _open_online() -> void:
 		else:
 			err.text = e)
 	col.add_child(host_btn)
-
-	col.add_child(Ui.rule())
 	var addr := LineEdit.new()
 	addr.text = "127.0.0.1"
 	addr.placeholder_text = "Host address"
-	col.add_child(_field("Join address", addr))
-
+	var join_row := _field("Join address", addr)
+	col.add_child(join_row)
 	var join_btn := Ui.button("Join")
 	join_btn.pressed.connect(func():
 		var e := Net.join_lobby(addr.text, name_edit.text.strip_edges())
@@ -136,13 +148,9 @@ func _open_online() -> void:
 			get_tree().change_scene_to_file(LOBBY_SCENE)
 		else:
 			err.text = e)
-	col.add_child(join_btn)
+	join_row.add_child(join_btn)
 
 	col.add_child(err)
-	col.add_child(Ui.note(
-		"Steam friend invites are not wired up: they need the GodotSteam "
-		+ "extension, which is not in this project. The seam for it is one "
-		+ "function in scripts/net.gd -- see the README."))
 	col.add_child(Ui.rule())
 
 	var back := Ui.button("Back")
@@ -150,7 +158,65 @@ func _open_online() -> void:
 		_online.queue_free()
 		_on_settings_closed())
 	col.add_child(back)
-	host_btn.grab_focus()
+	(_steam_box.find_children("*", "Button", true, false)[0] as Button).grab_focus()
+
+var _steam_box: VBoxContainer
+var _steam_name: LineEdit
+var _steam_list: VBoxContainer
+var _steam_err: Label
+var _steam_key := "?"
+
+func _on_steam_failed(reason: String) -> void:
+	_steam_err.text = reason
+	_build_steam_box()
+
+## What can be done with Steam right now: host, join a friend, or be told why not.
+func _build_steam_box() -> void:
+	for c in _steam_box.get_children():
+		_steam_box.remove_child(c)
+		c.queue_free()
+	var trouble := SteamLink.start()
+	if not trouble.is_empty():
+		_steam_box.add_child(Ui.note(trouble))
+		var again := Ui.button("Try again")
+		again.pressed.connect(_build_steam_box)
+		_steam_box.add_child(again)
+		return
+	if _steam_name.text.strip_edges() in ["", "Player"]:
+		_steam_name.text = SteamLink.my_name()
+	var host := Ui.button("Host for Steam friends")
+	host.pressed.connect(func():
+		host.text = "Opening a lobby..."
+		host.disabled = true
+		SteamLink.host(_steam_name.text))
+	_steam_box.add_child(host)
+	_steam_list = VBoxContainer.new()
+	_steam_box.add_child(_steam_list)
+	_steam_key = "?"
+	var t := Timer.new()
+	t.wait_time = 2.0
+	t.autostart = true
+	t.timeout.connect(_refresh_steam_list)
+	_steam_box.add_child(t)
+	_refresh_steam_list()
+
+func _refresh_steam_list() -> void:
+	var friends := SteamLink.hosting_friends()
+	if str(friends) == _steam_key:
+		return
+	_steam_key = str(friends)
+	for c in _steam_list.get_children():
+		c.queue_free()
+	for f in friends:
+		var b := Ui.button("Join %s" % f.name if f.note.is_empty() else "%s  (%s)" % [f.name, f.note])
+		b.disabled = not f.note.is_empty()
+		b.pressed.connect(func():
+			b.text = "Joining %s..." % f.name
+			b.disabled = true
+			SteamLink.join(f.lobby, _steam_name.text))
+		_steam_list.add_child(b)
+	if friends.is_empty():
+		_steam_list.add_child(Ui.note("When a friend is hosting, they show up here. You can also accept an invite in Steam."))
 
 func _field(label: String, control: Control) -> HBoxContainer:
 	var h := HBoxContainer.new()

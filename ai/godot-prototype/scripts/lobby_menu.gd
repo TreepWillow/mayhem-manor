@@ -19,6 +19,10 @@ var _frag_row: HBoxContainer
 var _frag_pick: OptionButton
 var _map_pick: OptionButton
 var _frag_note: Label
+var _invites: VBoxContainer
+var _invite_box: VBoxContainer
+var _invites_key := "?"
+var _asked := {}                 # Steam ID -> how many times
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -52,6 +56,9 @@ func _build() -> void:
 	_list.add_theme_constant_override("separation", 7)
 	col.add_child(_list)
 	col.add_child(Ui.rule())
+
+	if SteamLink.on_steam():
+		_build_invites(col)
 
 	# --- host-only match rules --------------------------------------------
 	_host_box = VBoxContainer.new()
@@ -109,6 +116,46 @@ func _build() -> void:
 	_start.pressed.connect(func(): Net.start_match())
 	actions.add_child(_start)
 
+## Steam friends who are online, each with a button to ask them in.
+func _build_invites(into: VBoxContainer) -> void:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	into.add_child(col)
+	_invite_box = col
+	col.add_child(Ui.label("Invite a Steam friend", 15, Ui.ACCENT))
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 92)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+	_invites = VBoxContainer.new()
+	_invites.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_invites)
+	col.add_child(Ui.rule())
+	var t := Timer.new()
+	t.wait_time = 3.0
+	t.autostart = true
+	t.timeout.connect(_refresh_invites)
+	add_child(t)
+	_refresh_invites()
+
+func _refresh_invites() -> void:
+	var friends := SteamLink.online_friends()
+	var key := str(friends) + str(_asked)
+	if key == _invites_key:          # leave the buttons alone, somebody may be on one
+		return
+	_invites_key = key
+	for c in _invites.get_children():
+		c.queue_free()
+	for f in friends:
+		var b := Ui.button("Asked again" if _asked.get(f.id, 0) > 1 else ("Asked" if _asked.has(f.id) else "Invite"))
+		b.pressed.connect(func():
+			if SteamLink.invite(f.id):
+				_asked[f.id] = _asked.get(f.id, 0) + 1
+				_refresh_invites())
+		_invites.add_child(_row(f.name + ("  (in the game)" if f.here else ""), b))
+	if friends.is_empty():
+		_invites.add_child(Ui.note("None of your friends are online on Steam right now."))
+
 func _row(label: String, control: Control) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
@@ -134,6 +181,8 @@ func _refresh() -> void:
 		_list.add_child(_player_row(id))
 
 	_host_box.visible = Net.is_host
+	if _invite_box != null:          # a full house needs the room; friends can still join
+		_invite_box.visible = Net.count() < 5
 	_frag_row.visible = Net.config.get("mode", "koth") == "fragments"
 	_mode_pick.select(0 if Net.config.get("mode", "koth") == "koth" else 1)
 	_rebuild_first_body()
@@ -157,9 +206,12 @@ func _refresh() -> void:
 func _status_line() -> String:
 	if not Net.is_online:
 		return "Offline."
+	if Net.is_host and SteamLink.on_steam():
+		return "Open to your Steam friends. They can join from Play online, or from an invite."
 	if Net.is_host:
-		return "Hosting on port %d. %s  Steam invites need GodotSteam -- see the README." \
-			% [Net.PORT, _addresses()]
+		return "Hosting on port %d. %s" % [Net.PORT, _addresses()]
+	if Net.count() == 0:
+		return "Connecting to the host..."
 	return "Connected to the host. Waiting for them to start."
 
 func _addresses() -> String:

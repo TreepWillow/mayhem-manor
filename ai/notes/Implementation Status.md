@@ -162,6 +162,18 @@ locked role pair, ready state, and the host's match rules.
   room count, and the lobby **says so in words** rather than silently clamping,
   as [[Lobby and Match Settings]] asks.
 
+**Through Steam**: a friends-only Steam lobby, joined from a list or an invite, with
+Steam carrying the traffic (GodotSteam 4.24, test app 480). Joining by address still
+works without Steam. Tested against a stand-in; **not yet played between two accounts**.
+
+**Match rules are the host's.** Speeds, drain, regen and the rest are locked for guests,
+who see the host's numbers. If somebody leaves mid-match the body never goes to them; if
+the host leaves, everyone returns to the menu.
+
+**Ghost speed** (designer, 2026-12-31): a ghost now drifts 10% faster than the body runs;
+it was 30% slower. Rushing is unchanged at 32% faster and still leaves dust. To watch:
+ghosts have less reason to rush, so the body may see less dust.
+
 ### Roles
 All 9 from [[Body Role Catalog]] and [[Ghost Role Catalog]], selectable and locked.
 The notes say what each role is *for* but give **no numbers**, so every modifier is
@@ -216,31 +228,15 @@ Two of the six in [[Game Mode Catalog]]:
 
 ## Not built
 
-- Steam friend invites — see [[#The Steam seam]].
 - The other 4 [[Game Mode Catalog|modes]].
 - [[Haunted Objects|Haunting]] tiers and the Daylight Timer.
 - Reconnection and host migration. **If the host drops, the match ends.**
 - Catch-up regen is implemented but **off** by default, as the scope proposal asks.
 
-### The Steam seam
+### Steam
 
-`Net.make_peer()` in `scripts/net.gd` is the only thing that changes. GodotSteam's
-`SteamMultiplayerPeer` implements the same `MultiplayerPeer` interface the
-high-level RPCs sit on, so hosting becomes `peer.create_host(0)` alongside
-`Steam.createLobby`, and joining becomes `peer.create_client(host_steam_id, 0)`
-driven by the lobby id from Steam's join-game callback. Nothing above that line
-moves.
-
-What it needs that the project does not have: the GodotSteam GDExtension built
-against this Godot version (4.7 is very new — check a build exists), a
-`steam_appid.txt` (480, Spacewar, for development), the Steam client running, and
-**two Steam accounts** to exercise an invite at all. It was left out rather than
-written blind against an API that could not be run.
-
-Until then, joining is by address: same LAN uses the address the lobby prints;
-across the internet needs Tailscale/ZeroTier or a UDP 7717 port forward.
-
----
+Built; see **Playing with Steam friends** in the prototype README. Still to do: a real
+match between two accounts, and a real app id in place of Valve's test one (480).
 
 ## If you are picking this up next
 
@@ -258,7 +254,7 @@ Likely next moves, roughly in order of what the design is blocked on:
 2. **Listen to it.** The sound was checked by measurement only, never by ear.
 3. **Difficulty presets** — the note argues the default preset matters more than
    the range of the sliders.
-4. **Steam**, when you can test invites with two accounts.
+4. **Play through Steam** with somebody on their own account and computer.
 5. Reconnection / host migration, before anyone plays a long match.
 
 Related: [[Technical Design]], [[Development Roadmap]], [[Prototype Scope Proposal]]

@@ -24,7 +24,8 @@ status: derived
 - ✅ Multiple rooms — ten, plus the Gallery
 - ✅ [[Memory Fragment System|Memory fragments]] — Classic rules
 - ✅ [[Escape System|Escape system]] — the front door only; no Daylight Timer
-- ⬜ Difficulty presets, reconnection, host migration, Steam invites
+- ✅ Steam lobbies and invites (not yet played between two accounts)
+- ⬜ Difficulty presets, reconnection, host migration
 
 ## Beta
 

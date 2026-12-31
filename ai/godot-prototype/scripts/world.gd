@@ -78,6 +78,8 @@ func _ready() -> void:
 	Sfx.muted = attract
 	is_server = (not Net.is_online) or Net.is_host
 	Net.world = self
+	if Net.is_online:
+		Net.left.connect(_on_host_gone)
 	# One seed from the lobby, so every peer's manor and any randomised match
 	# state line up. Offline it is just a fresh shuffle.
 	if Net.is_online:
@@ -234,12 +236,9 @@ func _exit_tree() -> void:
 	if Net.world == self:
 		Net.world = null
 
-## What the host says the match is running at; only a client listens to it.
-var net_speed := 1.0
-
 func _process(delta: float) -> void:
 	if not attract:
-		Engine.time_scale = Tuning.GAME_SPEED if is_server else net_speed
+		Engine.time_scale = Tuning.GAME_SPEED
 	_age_dust(delta)
 	manor.flicker(delta)
 	_tick_presentation(delta)
@@ -330,7 +329,7 @@ func eject_body() -> void:
 	var best_dist := INF
 
 	for p in players:
-		if p == old:
+		if p == old or p.gone():
 			continue
 		var dmg := p.damage_dealt
 		var dist := flat_dist(p.global_position, host_body.global_position)
@@ -370,6 +369,26 @@ func eject_body() -> void:
 	push_log("%s %s the body from %s (%s)"
 		% [best.label(), vb(best, "takes", "take"), old.label().to_lower() if old.nick == "You" else old.label(), how])
 	_give_body_to(best)
+
+## Host: somebody quit or lost their connection. The match goes on without them,
+## and the body does not wait for a player who is not coming back.
+func player_left(peer: int) -> void:
+	for p in players:
+		if p.peer_id != peer:
+			continue
+		p.input.net_move = Vector3.ZERO
+		p.input.net_buttons = 0
+		p.release_object()
+		push_log("%s left the match" % p.lobby_name)
+		if p == current_body_player:
+			eject_body()
+
+## A client whose host has gone has nothing left to draw.
+func _on_host_gone(reason: String) -> void:
+	Net.last_notice = reason
+	if get_tree().current_scene == self:
+		get_tree().paused = false
+		get_tree().change_scene_to_file(PauseMenu.MENU_SCENE)
 
 ## Drop a destroyed object from the world's registries. Anything that frees a
 ## Possessable must come through Possessable.destroy(), which calls this --
@@ -564,7 +583,7 @@ func _snapshot_for(peer: int) -> Dictionary:
 		"b": [host_body.global_position.x, host_body.global_position.z,
 			body_idx, host_body.invulnerable()],
 		"p": ps, "o": os, "k": ks, "d": ds, "w": win_idx,
-		"f": fs, "ft": fragment_target, "bf": bfs, "dm": dim_left, "gs": Tuning.GAME_SPEED,
+		"f": fs, "ft": fragment_target, "bf": bfs, "dm": dim_left,
 	}
 
 func _player_for_peer(peer: int) -> Player:
@@ -627,7 +646,6 @@ func apply_snapshot(s: Dictionary) -> void:
 	for d in s.d:
 		spawn_dust(Vector3(d[0], 0.0, d[1]))
 	dim_left = s.get("dm", 0.0)
-	net_speed = clampf(s.get("gs", 1.0), 0.25, 4.0)
 	winner = _player_at(s.w)
 
 func _player_at(idx: int) -> Player:
@@ -948,6 +966,7 @@ func _build_online_players() -> void:
 		p.peer_id = id
 		p.body_role_id = Net.players[id].get("body_role", "")
 		p.ghost_role_id = Net.players[id].get("ghost_role", "")
+		p.lobby_name = Net.players[id].name
 		p.position = _spawn(i)
 		players.append(p)
 		add_child(p)

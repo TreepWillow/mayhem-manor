@@ -62,6 +62,8 @@ static func is_default(k: Dictionary) -> bool:
 
 static func reset() -> void:
 	for k in knobs():
+		if locked(k):
+			continue
 		if _defaults.has(k.key):
 			k.setter.call(_defaults[k.key])
 
@@ -83,8 +85,40 @@ static func save() -> void:
 		return
 	var cfg := ConfigFile.new()
 	for k in knobs():
-		cfg.set_value("settings", k.key, k.getter.call())
+		cfg.set_value("settings", k.key, _own.get(k.key, k.getter.call()))
 	cfg.save(PATH)
+
+# --- whose rules ---
+#
+# Rows marked "rule" decide the match, so online they are the host's. A guest
+# plays by the host's numbers, sees them, and cannot move them. The guest's own
+# are kept safe meanwhile and put back when they leave.
+
+static var _own := {}
+
+static func locked(k: Dictionary) -> bool:
+	return k.get("rule", false) and not _own.is_empty()
+
+static func rules() -> Dictionary:
+	var out := {}
+	for k in knobs():
+		if k.get("rule", false):
+			out[k.key] = k.getter.call()
+	return out
+
+static func borrow(from_host: Dictionary) -> void:
+	if _own.is_empty():
+		_own = rules()
+	for k in knobs():
+		if k.get("rule", false) and from_host.has(k.key):
+			var v = from_host[k.key]
+			k.setter.call(bool(v) if k.type == "bool" else clampf(float(v), k.min, k.max))
+
+static func give_back() -> void:
+	for k in knobs():
+		if _own.has(k.key):
+			k.setter.call(_own[k.key])
+	_own = {}
 
 ## Formatted current value, for the row's readout.
 static func text_of(k: Dictionary) -> String:
@@ -108,16 +142,16 @@ static func text_of(k: Dictionary) -> String:
 static func knobs() -> Array:
 	return [
 		{
-			"key": "move_speed", "label": "Movement speed", "type": "float",
+			"key": "move_speed", "rule": true, "label": "Movement speed", "type": "float",
 			"min": 0.4, "max": 1.5, "step": 0.05, "unit": "x",
-			"note": "How fast the body, the ghosts and walking furniture move. Attacks do not change, so slower also means harder to escape.",
+			"note": "How fast the body, the ghosts and walking furniture move. Attacks do not change, so slower also means harder to escape. Online, only the host can change this.",
 			"getter": func(): return Tuning.MOVE_SPEED,
 			"setter": func(v): Tuning.MOVE_SPEED = v,
 		},
 		{
-			"key": "game_speed", "label": "Game speed", "type": "float",
+			"key": "game_speed", "rule": true, "label": "Game speed", "type": "float",
 			"min": 0.5, "max": 1.5, "step": 0.05, "unit": "x",
-			"note": "The whole match at once: movement, attacks, cooldowns and Sanity. Online, the host's two speeds count for everyone.",
+			"note": "The whole match at once: movement, attacks, cooldowns and Sanity. Online, only the host can change this.",
 			"getter": func(): return Tuning.GAME_SPEED,
 			"setter": func(v): Tuning.GAME_SPEED = v,
 		},
@@ -162,42 +196,42 @@ static func knobs() -> Array:
 			"setter": func(v): FANCY_LIGHT = v,
 		},
 		{
-			"key": "body_drain", "label": "Body sanity drain", "type": "float",
+			"key": "body_drain", "rule": true, "label": "Body sanity drain", "type": "float",
 			"min": 0.5, "max": 6.0, "step": 0.1, "unit": "/sec",
 			"note": "GUESS. Sets how long one possession lasts, more than anything else here.",
 			"getter": func(): return Tuning.BODY_PASSIVE_DRAIN,
 			"setter": func(v): Tuning.BODY_PASSIVE_DRAIN = v,
 		},
 		{
-			"key": "ghost_regen", "label": "Ghost regen", "type": "float",
+			"key": "ghost_regen", "rule": true, "label": "Ghost regen", "type": "float",
 			"min": 0.0, "max": 5.0, "step": 0.25, "unit": "/sec",
 			"note": "GDD says 1/sec. Raising it shortens the gap between a ghost's attempts.",
 			"getter": func(): return Tuning.GHOST_REGEN,
 			"setter": func(v): Tuning.GHOST_REGEN = v,
 		},
 		{
-			"key": "dodge_cd_missed", "label": "Missed-dodge cooldown", "type": "float",
+			"key": "dodge_cd_missed", "rule": true, "label": "Missed-dodge cooldown", "type": "float",
 			"min": 0.5, "max": 6.0, "step": 0.5, "unit": "s",
 			"note": "GDD says 5. ai/notes/Balance Concerns.md argues for about 2 -- this is the knob that argument needs.",
 			"getter": func(): return Tuning.DODGE_CD_MISSED,
 			"setter": func(v): Tuning.DODGE_CD_MISSED = v,
 		},
 		{
-			"key": "clock_slow", "label": "Clock aura slow factor", "type": "float",
+			"key": "clock_slow", "rule": true, "label": "Clock aura slow factor", "type": "float",
 			"min": 0.2, "max": 1.0, "step": 0.05, "unit": "x",
 			"note": "GUESS. How brutal the time aura feels. 1.0 turns the Clock off without removing it.",
 			"getter": func(): return Tuning.CLOCK_SLOW_FACTOR,
 			"setter": func(v): Tuning.CLOCK_SLOW_FACTOR = v,
 		},
 		{
-			"key": "win_seconds", "label": "Body time to win", "type": "float",
+			"key": "win_seconds", "rule": true, "label": "Body time to win", "type": "float",
 			"min": 20.0, "max": 180.0, "step": 10.0, "unit": "s",
 			"note": "The stand-in for memory fragments and the escape. Shorter matches, more exchanges seen per session.",
 			"getter": func(): return Tuning.WIN_BODY_SECONDS,
 			"setter": func(v): Tuning.WIN_BODY_SECONDS = v,
 		},
 		{
-			"key": "catchup", "label": "Catch-up regen", "type": "bool",
+			"key": "catchup", "rule": true, "label": "Catch-up regen", "type": "bool",
 			"min": 0.0, "max": 1.0, "step": 1.0,
 			"note": "GDD, deferred. +1/sec per exchange sat out. Fixes a lockout you cannot observe below ~4 players.",
 			"getter": func(): return Tuning.CATCHUP_ENABLED,

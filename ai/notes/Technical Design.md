@@ -52,9 +52,8 @@ PC and Console.
 
 > [!success] Implemented
 > **Godot high-level multiplayer over ENet**, host-authoritative, up to 8 players.
-> Steam Networking remains the intended production transport and is one function
-> away — `Net.make_peer()` — because `SteamMultiplayerPeer` implements the same
-> interface. See [[Implementation Status]].
+> Playing through Steam is built on the same code, because `SteamMultiplayerPeer`
+> implements the same interface. See [[Implementation Status]].
 
 The requirements below were the reason for picking host-authority with per-client
 filtering; the build satisfies the first two outright, and the rest partially:

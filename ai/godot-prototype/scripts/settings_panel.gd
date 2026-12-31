@@ -108,18 +108,29 @@ func _add_row(list: VBoxContainer, k: Dictionary) -> void:
 	if not str(k.note).is_empty():
 		row.add_child(Ui.note(k.note))
 
-	if _first_control == null:
+	if _first_control == null and not Settings.locked(k):
 		_first_control = control
+	if Settings.locked(k):
+		if control is Slider:
+			(control as Slider).editable = false
+		else:
+			(control as BaseButton).disabled = true
+		control.modulate.a = 0.35
+		control.focus_mode = Control.FOCUS_NONE
 	_rows.append({"knob": k, "value": value_label, "control": control})
 
 func _apply(k: Dictionary, v: Variant) -> void:
+	if Settings.locked(k):
+		return
 	k.setter.call(v)
+	Net.rules_changed()
 	_refresh()
 	Settings.save()
 	changed.emit(k.key)
 
 func _on_reset() -> void:
 	Settings.reset()
+	Net.rules_changed()
 	# Push the restored values back into the widgets without re-firing setters.
 	for entry in _rows:
 		var k: Dictionary = entry.knob
@@ -137,6 +148,10 @@ func _refresh() -> void:
 		var k: Dictionary = entry.knob
 		var l := entry.value as Label
 		l.text = Settings.text_of(k)
+		if Settings.locked(k):
+			l.text += "   (set by the host)"
+			l.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
+			continue
 		if Settings.is_default(k):
 			l.add_theme_color_override("font_color", Ui.ACCENT)
 		else:

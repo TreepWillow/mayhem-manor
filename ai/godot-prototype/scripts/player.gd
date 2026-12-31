@@ -21,6 +21,7 @@ var input: PlayerInput
 ## back in the lobby. Roles persist for the whole match, per
 ## ai/notes/Lobby and Match Settings.md -- they are not re-picked on possession.
 var peer_id := 0
+var lobby_name := ""
 ## Shown instead of "P1" when set: "You" and the bots' names in a solo match.
 var nick := ""
 var body_role_id := ""
@@ -82,6 +83,10 @@ func display_name() -> String:
 	if peer_id != 0 and Net.players.has(peer_id):
 		return Net.players[peer_id].name
 	return label()
+
+## Online: they were in the lobby when the match began and are not any more.
+func gone() -> bool:
+	return peer_id != 0 and Net.is_online and not Net.players.has(peer_id)
 
 ## Role modifiers. Offline, or before a lobby has run, these are all 1.0.
 func ghost_mod(key: String) -> float:
@@ -329,7 +334,7 @@ func _update_avatar(delta: float) -> void:
 	_tag.visible = world.viewer() != self and not world.attract
 
 func _avatar_hidden() -> bool:
-	return net_hidden or world.viewer_is_body()
+	return net_hidden or gone() or world.viewer_is_body()
 
 func _spawn_dust() -> void:
 	# Dust is owned by the World, not by the ghost who dropped it: it has to

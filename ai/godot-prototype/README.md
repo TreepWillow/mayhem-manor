@@ -250,18 +250,37 @@ decide a match. Two carry known holes from the catalogs and are marked `(!)` in 
 lobby: the **Banshee** is written as a placeholder, and the **Paranormal
 Investigator** has no miss penalty defined.
 
-### Going through Steam
+### Playing with Steam friends
 
-`Net.make_peer()` in `scripts/net.gd` is the only thing that changes. GodotSteam's
-`SteamMultiplayerPeer` implements the same `MultiplayerPeer` interface the high-level
-RPCs sit on, so hosting becomes `peer.create_host(0)` alongside `Steam.createLobby`,
-and joining becomes `peer.create_client(host_steam_id, 0)` driven by the lobby id that
-arrives through Steam's join-game callback. Everything above that line is untouched.
+**Play online → Host for Steam friends** opens a friends-only lobby. Friends join from
+their own **Play online** screen, where whoever is hosting is listed, or by accepting an
+invite sent from the lobby. Steam carries the traffic, so there is no address to type and
+no port to open. Everyone needs Steam running, their own account, and to be friends with
+the host. Hosting and joining by address is still there underneath, without Steam.
 
-What it needs that this project does not have: the GodotSteam GDExtension built
-against this Godot version, a `steam_appid.txt` (480, Spacewar, for development), the
-Steam client running, and two Steam accounts to actually exercise an invite. It was
-left out rather than written blind against an API that could not be run here.
+- `scripts/steam_link.gd` is all of it. It opens and joins Steam lobbies and hands `Net`
+  a `SteamMultiplayerPeer`; past that point nothing can tell it from ENet.
+- The addon is **GodotSteam GDExtension 4.24** (MIT) in `addons/godotsteam`, cut down to
+  64-bit Windows and Linux. Its editor plugin, a self-updater, is left out. Without the
+  addon, or without Steam, the rest of the game works as before.
+- `APP_ID` is **480**, Valve's public test app, so Steam calls the game "Spacewar". Put
+  the real id there once the game has one. Lobbies are labelled so that nobody else's
+  Spacewar lobbies show up, and carry `Net.VERSION`: raise it when a change to the
+  network messages means old copies cannot play with new ones.
+- Steam is started only when somebody opens **Play online**, not for a match against bots.
+- `scenes/steamtest.tscn` runs it against a stand-in for Steam. The real thing needs two
+  accounts on two computers.
+
+### Making a build to send
+
+```bash
+godot --headless --path ai/godot-prototype --export-release Windows
+godot --headless --path ai/godot-prototype --export-release Linux
+```
+
+They land in `build/`, which git ignores. Send the whole folder zipped: the `.dll` or
+`.so` files beside the game are what let it talk to Steam. This needs Godot's export
+templates for the same version of Godot.
 
 ## What a match is
 
@@ -436,9 +455,7 @@ can still only tell you whether the *rotation and economy* feel good. Against bo
 online the asymmetry is real: the host never sends ghost positions to whoever is holding
 the body. See **Online**, below.
 
-**Steam friend invites are not wired up.** Hosting and joining work over the network
-today by address; invites need the GodotSteam extension, which is not in this
-project. The seam is one function — see **Going through Steam**.
+**Steam play has not met two real accounts yet.** It is tested against a stand-in.
 
 **Ghost aim for P2** is movement facing, not a real aim axis.
 
@@ -479,7 +496,7 @@ A few worth poking first:
 ```
 scripts/
   tuning.gd          every tunable number, GDD vs GUESS, plus the unit scale
-  net.gd             autoload: transport, lobby state, snapshots, the Steam seam
+  net.gd             autoload: transport, lobby state, snapshots
   roles.gd           the Body and Ghost role catalogs and their modifiers
   lobby_menu.gd      the lobby: roles, first body, mode, readiness
   settings.gd        the knob table, defaults capture, load/save
@@ -505,6 +522,7 @@ scripts/
   obj_box.gd  obj_bookshelf.gd  obj_door.gd  obj_clock.gd
   book.gd            thrown projectile               (Area3D)
   breakable_proxy.gd forwards body collisions to breakable furniture
+  steam_link.gd      autoload: Steam lobbies, invites and the Steam connection
   hud.gd             sanity, damage race, per-player strip, event log (CanvasLayer)
   selftest.gd  viewtest.gd  nettest.gd    headless assertions
   botsim.gd          bots against bots, faster than real time, with statistics
@@ -517,6 +535,7 @@ scenes/
   lobby.tscn         the online lobby
   main.tscn          the game
   selftest.tscn      the rules test
+  steamtest.tscn     hosting and joining through Steam, against a stand-in
   viewtest.tscn      who may see and hear what
   botsim.tscn        bots against bots
   nettest.tscn       the two-process networking test
