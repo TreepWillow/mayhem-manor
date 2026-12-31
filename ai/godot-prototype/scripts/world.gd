@@ -56,6 +56,10 @@ var fragments := {}
 var fragment_target := 0
 var front_door := Vector3.ZERO
 
+## Everything solid the floor plan put down, in design units, for the bots' grid.
+var solid_rects: Array[Rect2] = []
+var nav: Nav
+
 var _books: Array = []                # live Book nodes (server)
 var _next_book_id := 1
 var _client_books := {}               # net id -> MeshInstance3D (client)
@@ -73,6 +77,7 @@ func _ready() -> void:
 	_build_environment()
 	_build_room()
 	_build_objects()
+	nav = Nav.new(self)
 	_build_players()
 	_build_body()
 	_build_camera()
@@ -89,9 +94,86 @@ func _ready() -> void:
 	# Nobody starts as the body; the first possession is won, not given.
 	_start_first_possession()
 
-## The match rules chosen in the lobby. Offline this is always King of the Hill.
+## The match rules: from the lobby online, from the solo setup screen against
+## bots, and always King of the Hill on a shared screen.
 func mode() -> String:
-	return Net.config.get("mode", "koth") if Net.is_online else "koth"
+	if Net.is_online:
+		return Net.config.get("mode", "koth")
+	return Match.mode if Match.has_bots() else "koth"
+
+func fragments_each() -> int:
+	return int(Net.config.get("fragments", 3)) if Net.is_online else Match.fragments
+
+# ---------------------------------------------------------------------------
+# Whose eyes this screen is
+# ---------------------------------------------------------------------------
+
+## The one player this screen belongs to, or null when it is shared.
+func viewer() -> Player:
+	if Net.is_online:
+		return local_player()
+	if Match.style == "solo" and not players.is_empty():
+		return players[0]
+	return null
+
+## True when this screen is looking out of the body, and so must not show ghosts.
+func viewer_is_body() -> bool:
+	var v := viewer()
+	return v != null and v.state == Player.State.BODY
+
+# ---------------------------------------------------------------------------
+# What bots are allowed to notice
+# ---------------------------------------------------------------------------
+
+func recent_dust() -> Array:
+	var out: Array = []
+	for i in range(0, _dust.size(), 4):       # a trail, not every puff of it
+		out.append(_dust[i].pos)
+	return out
+
+## Swings and books on course for the body: [{key, eta, dir}].
+func incoming_attacks() -> Array:
+	var out: Array = []
+	for o in objects:
+		if is_instance_valid(o):
+			var a := o.incoming_attack()
+			if not a.is_empty():
+				out.append(a)
+	for b in _books:
+		if not is_instance_valid(b):
+			continue
+		var to := flat(host_body.global_position - b.global_position)
+		var along: float = to.dot(b.dir)
+		if along > 0.0 and along < 6.0 and (to - b.dir * along).length() < 0.7:
+			out.append({"key": "b%d" % b.net_id, "eta": along / Tuning.BOOK_SPEED, "dir": b.dir})
+	return out
+
+var _route := PackedVector3Array()
+var _route_at := -1.0
+
+## Memory Fragments: the walk the body still has ahead of it. Ghosts are allowed
+## to know this -- seeing the body's fragments is what lets them pre-position.
+func body_route() -> PackedVector3Array:
+	if mode() != "fragments" or current_body_player == null:
+		return PackedVector3Array()
+	if absf(elapsed - _route_at) > 0.25:
+		_route_at = elapsed
+		_route = PackedVector3Array()
+		var at := host_body.global_position
+		var left: Array = fragments.get(current_body_player.index, []).duplicate()
+		for leg in 2:
+			var next := front_door
+			for f in left:
+				if next == front_door or flat_dist(at, f) < flat_dist(at, next):
+					next = f
+			left.erase(next)
+			_route.append_array(nav.path(at, next))
+			at = next
+	return _route
+
+func nav_changed() -> void:
+	if nav != null:
+		nav.rebuild()
 
 func _exit_tree() -> void:
 	if Net.world == self:
@@ -235,12 +317,25 @@ func forget_object(o: Possessable) -> void:
 	objects.erase(o)
 	if o is ObjClock:
 		_clocks.erase(o)
+	nav_changed()
+
+## Running totals for scripts/botsim.gd.
+var stat_hits := 0
+var stat_blocks := 0
+
+func room_at(pos: Vector3) -> String:
+	for r in ROOMS:
+		if (r.rect as Rect2).grow(12.0).has_point(Vector2(pos.x, pos.z) / Tuning.S):
+			return r.name
+	return ""
 
 func note_hit(from: Player, amount: float) -> void:
+	stat_hits += 1
 	if from != null:
 		push_log("%s hits for %.0f" % [from.label(), amount], true)
 
 func note_block(from: Player) -> void:
+	stat_blocks += 1
 	var who := from.label() if from != null else "an object"
 	push_log("%s BLOCKED %s" % [current_body_player.label(), who], true)
 
@@ -260,7 +355,7 @@ func spawn_dust(pos: Vector3) -> void:
 	var puff := Vis.sphere(Tuning.DUST_SIZE, Color(0.85, 0.85, 0.95, 0.45), true)
 	puff.position = Vector3(pos.x, 0.12, pos.z)
 	add_child(puff)
-	_dust.append({"node": puff, "t": Tuning.DUST_LIFETIME})
+	_dust.append({"node": puff, "t": Tuning.DUST_LIFETIME, "pos": flat(pos)})
 
 func _age_dust(delta: float) -> void:
 	for i in range(_dust.size() - 1, -1, -1):
@@ -512,6 +607,7 @@ func _add_furniture(r: Rect2, height: float, col: Color) -> void:
 	_add_block(r, height, col, 2)
 
 func _add_block(r: Rect2, height: float, col: Color, layer: int) -> void:
+	solid_rects.append(r)
 	var centre_du := r.position + r.size / 2.0
 	var size := Vector3(r.size.x * Tuning.S, height, r.size.y * Tuning.S)
 
@@ -796,6 +892,9 @@ func _build_players() -> void:
 	if Net.is_online:
 		_build_online_players()
 		return
+	if Match.has_bots():
+		_build_bot_match()
+		return
 	# Two keyboard players always, plus one per connected gamepad, capped at 4.
 	var devices: Array[int] = [
 		PlayerInput.Device.KEYBOARD_WASD,
@@ -811,6 +910,30 @@ func _build_players() -> void:
 	for i in devices.size():
 		var p := Player.new()
 		p.setup(self, i, PlayerInput.new(devices[i]))
+		p.position = (SPAWNS[i % SPAWNS.size()] as Vector3) * Tuning.S
+		players.append(p)
+		add_child(p)
+
+## One human (unless we are only watching) and the rest bots, each with a role
+## pair of its own so you meet all of them over an evening.
+func _build_bot_match() -> void:
+	var humans := 1 if Match.style == "solo" else 0
+	var names := Match.BOT_NAMES.duplicate()
+	names.shuffle()
+	for i in humans + Match.bots:
+		var p := Player.new()
+		if i < humans:
+			p.setup(self, i, PlayerInput.new(PlayerInput.Device.KEYBOARD_WASD))
+			p.nick = "You"
+			p.body_role_id = Match.body_role
+			p.ghost_role_id = Match.ghost_role
+		else:
+			var bot := BotInput.new(self, Match.difficulty)
+			p.setup(self, i, bot)
+			bot.me = p
+			p.nick = names[i - humans]
+			p.body_role_id = Roles.body_roles().pick_random().id
+			p.ghost_role_id = Roles.ghost_roles().pick_random().id
 		p.position = (SPAWNS[i % SPAWNS.size()] as Vector3) * Tuning.S
 		players.append(p)
 		add_child(p)
@@ -881,13 +1004,14 @@ const FRAGMENT_PICKUP := 0.9        # metres
 const FRAGMENT_INSET := 45.0        # design units in from a room's corner
 
 func _place_fragments() -> void:
-	fragment_target = clampi(int(Net.config.get("fragments", 3)), 1, ROOMS.size())
+	fragment_target = clampi(fragments_each(), 1, ROOMS.size())
 	for p in players:
 		var pool := ROOMS.duplicate()
 		pool.shuffle()
 		var spots: Array = []
 		for i in mini(fragment_target, pool.size()):
-			spots.append(_fragment_spot(pool[i].rect))
+			# Snapped to open floor: a corner can have a sofa in it.
+			spots.append(nav.nearest_open(_fragment_spot(pool[i].rect)))
 		fragments[p.index] = spots
 
 ## A walkable spot in a room. The layout deliberately puts furniture in the
@@ -920,8 +1044,8 @@ func _tick_fragments() -> void:
 func fragments_for_local() -> Array:
 	# Online a client is only ever sent its own; offline, where one screen shows
 	# everything anyway, the useful set is whoever currently holds the body.
-	if Net.is_online:
-		var me := local_player()
+	var me := viewer()
+	if Net.is_online or me != null:
 		return fragments.get(me.index, []) if me != null else []
 	if current_body_player == null:
 		return []

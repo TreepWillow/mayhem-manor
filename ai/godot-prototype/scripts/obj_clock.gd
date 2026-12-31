@@ -64,6 +64,12 @@ func _make_hand(length: float) -> Node3D:
 	pivot.add_child(hand)
 	return pivot
 
+func is_ready() -> bool:
+	return _aura_cd <= 0.0 and _aura_time <= 0.0
+
+func nav_footprint() -> Rect2:
+	return _foot(position, Vector2(radius, radius) * 2.0)
+
 func aura_active() -> bool:
 	return _aura_time > 0.0
 
@@ -119,7 +125,7 @@ func _process(delta: float) -> void:
 		_hand_small.rotation.y = -t * spin * 0.35
 
 	var extra := ""
-	if occupant != null:
+	if occupant_known():
 		if active:
 			extra = "aura %.1fs" % _aura_time
 		elif _aura_cd > 0.0:

@@ -21,6 +21,8 @@ var input: PlayerInput
 ## back in the lobby. Roles persist for the whole match, per
 ## ai/notes/Lobby and Match Settings.md -- they are not re-picked on possession.
 var peer_id := 0
+## Shown instead of "P1" when set: "You" and the bots' names in a solo match.
+var nick := ""
 var body_role_id := ""
 var ghost_role_id := ""
 
@@ -45,6 +47,12 @@ var fragments_held := 0
 var possessed: Possessable = null
 
 var _dust_timer := 0.0
+## A dodge press waiting for the physics tick that will act on it. Input is
+## polled per rendered frame but the body moves per physics tick, so reading the
+## edge directly from HostBody lost most presses on a 144 Hz screen. The short
+## life also forgives pressing a hair before the cooldown ends.
+var _dodge_buffer := 0.0
+
 var _launch_vel := Vector3.ZERO
 var _launch_time := 0.0
 
@@ -62,7 +70,7 @@ func _ready() -> void:
 	_build_avatar()
 
 func label() -> String:
-	return "P%d" % (index + 1)
+	return nick if not nick.is_empty() else "P%d" % (index + 1)
 
 func display_name() -> String:
 	if peer_id != 0 and Net.players.has(peer_id):
@@ -194,6 +202,9 @@ func release_object() -> void:
 
 func _tick_body(delta: float) -> void:
 	body_time += delta
+	_dodge_buffer = maxf(0.0, _dodge_buffer - delta)
+	if input.just_pressed(PlayerInput.A_CONFIRM):
+		_dodge_buffer = 0.12
 	# The body only ever drains. No regen in this state.
 	sanity -= Tuning.BODY_PASSIVE_DRAIN * body_mod("drain") * delta
 	global_position = World.flat(world.host_body.global_position)
@@ -205,7 +216,13 @@ func _tick_body(delta: float) -> void:
 # Transitions
 # ---------------------------------------------------------------------------
 
+func take_dodge() -> bool:
+	var wanted := _dodge_buffer > 0.0
+	_dodge_buffer = 0.0
+	return wanted
+
 func enter_body() -> void:
+	_dodge_buffer = 0.0
 	release_object()
 	state = State.BODY
 	exchanges_sat_out = 0
@@ -251,7 +268,8 @@ func _build_avatar() -> void:
 	_avatar.add_child(tag)
 
 func _update_avatar(delta: float) -> void:
-	_avatar.visible = state == State.GHOST and not net_hidden
+	# Whoever is looking through the body's eyes sees no ghosts, bots included.
+	_avatar.visible = state == State.GHOST and not net_hidden and not world.viewer_is_body()
 	if not _avatar.visible:
 		return
 	# A slow hover, so a parked ghost still looks alive.

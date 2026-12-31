@@ -59,6 +59,14 @@ func can_possess() -> bool:
 func can_release() -> bool:
 	return _windup <= 0.0
 
+func is_ready() -> bool:
+	return not fallen and _cd <= 0.0 and _windup <= 0.0 and books > 0
+
+func nav_footprint() -> Rect2:
+	# Once toppled it is a delay to shoulder through, not a wall, so the grid
+	# lets the body try it.
+	return Rect2() if fallen else _foot(position, Vector2(radius * 1.4, radius * 0.7))
+
 func primary(aim: Vector3) -> void:
 	if fallen or _cd > 0.0 or _windup > 0.0 or books <= 0:
 		return
@@ -99,7 +107,7 @@ func _process(delta: float) -> void:
 
 	if fallen:
 		update_common("fallen -- %d shoves" % (Tuning.SHELF_BREAK_HITS - _break_hits))
-	elif occupant != null:
+	elif occupant_known():
 		update_common("books: %d" % books)
 	else:
 		update_common()
@@ -150,6 +158,7 @@ func _show_fallen() -> void:
 	_blocker.set_meta("owner_obj", self)
 	_blocker.set_script(preload("res://scripts/breakable_proxy.gd"))
 	add_child(_blocker)
+	world.nav_changed()
 
 ## Called by the proxy when the body shoulders into the fallen shelf.
 func on_bumped() -> void:

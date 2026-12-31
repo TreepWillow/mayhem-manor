@@ -61,6 +61,25 @@ func on_possessed(p: Player) -> void:
 func on_released() -> void:
 	occupant = null
 
+## True when the primary would fire if pressed now. Bots ask this.
+func is_ready() -> bool:
+	return true
+
+## The floor this object blocks, in design units, for pathfinding. Empty means
+## the body can walk through it.
+func nav_footprint() -> Rect2:
+	return Rect2()
+
+## If a swing is on its way to the body right now: {key, eta, dir}. `key` is
+## unique per swing, `eta` is seconds to contact. Otherwise empty. This is only
+## ever what the wind-up already shows on screen.
+func incoming_attack() -> Dictionary:
+	return {}
+
+static func _foot(centre: Vector3, size: Vector2) -> Rect2:
+	var c := Vector2(centre.x, centre.z)
+	return Rect2((c - size / 2.0) / Tuning.S, size / Tuning.S)
+
 ## False while an attack is mid-swing.
 func can_release() -> bool:
 	return true
@@ -141,19 +160,27 @@ func dist_to_body() -> float:
 		return INF
 	return World.flat_dist(global_position, b.global_position)
 
+## Somebody is in here. Everyone can tell.
+func is_haunted() -> bool:
+	return occupant != null or net_anonymous
+
+## ...but only ghosts can tell who.
+func occupant_known() -> bool:
+	return occupant != null and not world.viewer_is_body()
+
 ## Refresh the halo and the label. `extra` carries whatever the occupant needs
 ## to read off the object itself -- ammo, cooldowns -- which in 2D was a second
 ## `draw_string` call per object.
 func update_common(extra := "") -> void:
 	if _halo != null:
-		_halo.visible = occupant != null or net_anonymous
-		if occupant != null:
+		_halo.visible = is_haunted()
+		if occupant_known():
 			Vis.set_color(_halo, Color(occupant.color.r, occupant.color.g,
 				occupant.color.b, 0.55))
-		elif net_anonymous:
+		elif is_haunted():
 			# Something is wrong with this object; the body does not get to know
 			# whose colour it is.
 			Vis.set_color(_halo, Color(0.85, 0.85, 0.90, 0.5))
 	if _label != null:
 		_label.text = display_name if extra.is_empty() else "%s  %s" % [display_name, extra]
-		_label.modulate = Color(1, 1, 1, 0.75) if occupant != null else Color(1, 1, 1, 0.45)
+		_label.modulate = Color(1, 1, 1, 0.75) if occupant_known() else Color(1, 1, 1, 0.45)

@@ -11,7 +11,7 @@ extends RefCounted
 ## straight through -- screen-right is +X, screen-down is +Z -- because the
 ## camera is oriented to preserve exactly that.
 
-enum Device { KEYBOARD_WASD = -1, KEYBOARD_ARROWS = -2, NETWORK = -3 }
+enum Device { KEYBOARD_WASD = -1, KEYBOARD_ARROWS = -2, NETWORK = -3, BOT = -4 }
 
 const A_CONFIRM := 0   # Dodge (as body) / Possess (as ghost)
 const A_PRIMARY := 1
@@ -39,6 +39,7 @@ func _init(p_device: int) -> void:
 		Device.KEYBOARD_WASD: label = "WASD + Mouse"
 		Device.KEYBOARD_ARROWS: label = "Arrows + .  /  ,  /  M"
 		Device.NETWORK: label = "Remote"
+		Device.BOT: label = "Bot"
 		_: label = "Gamepad %d" % device
 
 func poll() -> void:

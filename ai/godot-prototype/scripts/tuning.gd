@@ -138,4 +138,8 @@ const PLAYER_COLORS: Array[Color] = [
 	Color(1.00, 0.45, 0.42),   # coral
 	Color(0.62, 1.00, 0.52),   # green
 	Color(1.00, 0.82, 0.35),   # amber
+	Color(0.80, 0.55, 1.00),   # violet
+	Color(1.00, 0.55, 0.85),   # rose
+	Color(0.35, 0.95, 0.80),   # teal
+	Color(1.00, 0.62, 0.28),   # pumpkin
 ]

@@ -73,7 +73,7 @@ func _physics_process(delta: float) -> void:
 		_dodge_cd = maxf(0.0, _dodge_cd - scaled)
 
 	# --- Dodge ---------------------------------------------------------------
-	if input.just_pressed(PlayerInput.A_CONFIRM) and dodge_ready():
+	if dodge_ready() and controller.take_dodge():
 		_start_dodge(input.move_vector())
 
 	if _dodge_active:

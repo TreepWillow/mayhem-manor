@@ -18,6 +18,7 @@ var _t := 0.0
 var _dir := Vector3.RIGHT
 var _home := Vector3.ZERO
 var _hit_this_swing := false
+var _swing := 0
 
 var _mesh: MeshInstance3D
 var _pivot: Node3D
@@ -41,12 +42,27 @@ func _build_visual() -> void:
 func can_release() -> bool:
 	return _state == S.IDLE
 
+func is_ready() -> bool:
+	return _state == S.IDLE and _cd <= 0.0
+
+func incoming_attack() -> Dictionary:
+	if _state != S.WINDUP or body() == null:
+		return {}
+	var to := World.flat(body().global_position - _home)
+	var along := to.dot(_dir)
+	if along < 0.0 or along > Tuning.BOX_LUNGE_DIST + Tuning.BOX_HIT_RADIUS \
+			or (to - _dir * along).length() > Tuning.BOX_HIT_RADIUS * 1.4:
+		return {}
+	return {"key": "%d/%d" % [net_index, _swing], "dir": _dir,
+		"eta": _t + Tuning.BOX_LUNGE_TIME * along / Tuning.BOX_LUNGE_DIST}
+
 func primary(aim: Vector3) -> void:
 	if _state != S.IDLE or _cd > 0.0:
 		return
 	_dir = World.flat(aim).normalized()
 	_state = S.WINDUP
 	_t = Tuning.BOX_WINDUP
+	_swing += 1
 	_hit_this_swing = false
 
 func net_state() -> Array:
@@ -104,7 +120,7 @@ func _process(delta: float) -> void:
 
 	_paint()
 	var extra := ""
-	if occupant != null:
+	if occupant_known():
 		extra = "cd %.1fs" % _cd if _cd > 0.0 else "ready"
 	update_common(extra)
 
