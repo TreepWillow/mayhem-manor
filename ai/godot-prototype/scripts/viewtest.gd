@@ -167,6 +167,24 @@ func _ready() -> void:
 	check(cam.global_position.distance_to(last.global_position) > 1.0, "with the camera standing off")
 	me.release_object()
 
+	if DisplayServer.get_name() != "headless":       # which has no mouse to show
+		print("\n--- the mouse ---")
+		process_mode = Node.PROCESS_MODE_ALWAYS
+		w.process_mode = Node.PROCESS_MODE_PAUSABLE
+		await _frames(2)
+		check(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED, "playing, the mouse turns the camera")
+		w._pause.open()
+		await _frames(3)
+		check(get_tree().paused and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "paused, there is a pointer to click with")
+		w._pause._open_settings()
+		await _frames(3)
+		check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "in Settings too")
+		w._pause._settings.close()
+		await _frames(3)
+		w._pause.close()
+		await _frames(3)
+		check(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED, "and resuming takes it back")
+
 	print("\n--- sounds ---")
 	var missing: Array = []
 	var asked := {}

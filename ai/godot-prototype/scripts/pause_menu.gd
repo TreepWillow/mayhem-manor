@@ -80,6 +80,7 @@ func open() -> void:
 	_root.visible = true
 	# Online the match belongs to everyone, so the menu opens over a live game.
 	get_tree().paused = not Net.is_online
+	world.camera.sync_mouse()
 	Sfx.ui("click")
 	_focus_first()
 
@@ -88,6 +89,7 @@ func close() -> void:
 		return                       # the settings overlay owns Esc while it is up
 	_root.visible = false
 	get_tree().paused = false
+	world.camera.sync_mouse()
 
 func _focus_first() -> void:
 	if _buttons.get_child_count() > 0:

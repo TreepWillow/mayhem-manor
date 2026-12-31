@@ -102,6 +102,15 @@ func _pitch_limits() -> Vector2:
 func _capturing() -> bool:
 	return follow and world.winner == null and not get_tree().paused and not world.menu_open() and world.viewer() != null
 
+## Take the mouse to look around with, or give it back. The pause menu calls this
+## as well, because this camera is paused along with the rest of the match.
+func sync_mouse() -> void:
+	if not follow or DisplayServer.get_name() == "headless":
+		return
+	var mode := Input.MOUSE_MODE_CAPTURED if _capturing() else Input.MOUSE_MODE_VISIBLE
+	if Input.mouse_mode != mode:
+		Input.mouse_mode = mode
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and _capturing() \
 			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -124,10 +133,7 @@ func _process(delta: float) -> void:
 	if not follow:
 		return
 	var want_capture := _capturing()
-	if DisplayServer.get_name() != "headless":
-		var mode := Input.MOUSE_MODE_CAPTURED if want_capture else Input.MOUSE_MODE_VISIBLE
-		if Input.mouse_mode != mode:
-			Input.mouse_mode = mode
+	sync_mouse()
 	var me := world.viewer()
 	if me == null:
 		return
