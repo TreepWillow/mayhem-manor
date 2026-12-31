@@ -79,6 +79,8 @@ static func load_saved() -> void:
 			k.setter.call(clampf(float(v), k.min, k.max))
 
 static func save() -> void:
+	if ignore_saved or not _loaded:      # never write over what was not read
+		return
 	var cfg := ConfigFile.new()
 	for k in knobs():
 		cfg.set_value("settings", k.key, k.getter.call())
@@ -118,6 +120,13 @@ static func knobs() -> Array:
 			"note": "The whole match at once: movement, attacks, cooldowns and Sanity. Online, the host's two speeds count for everyone.",
 			"getter": func(): return Tuning.GAME_SPEED,
 			"setter": func(v): Tuning.GAME_SPEED = v,
+		},
+		{
+			"key": "first_person", "label": "First-person view", "type": "bool",
+			"min": 0.0, "max": 1.0, "step": 1.0,
+			"note": "See through your own eyes instead of from behind yourself. V, or clicking the right stick, switches during a match. It only changes your screen; a shared screen stays overhead.",
+			"getter": func(): return CameraRig.FIRST_PERSON,
+			"setter": func(v): CameraRig.FIRST_PERSON = v,
 		},
 		{
 			"key": "music", "label": "Music", "type": "float",

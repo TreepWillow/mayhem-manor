@@ -46,6 +46,8 @@ func setup(p_world: World, pos: Vector3) -> void:
 
 func _ready() -> void:
 	_build_visual()
+	if not _eyes.is_empty():
+		_eye_height = _eyes[0].global_position.y
 	# The "Haunted"-tier tell: a ring on the floor says something is wrong with
 	# this object, and its colour says who -- but only once they act.
 	_halo = Vis.ring(radius + 0.10, radius + 0.22, Color(1, 1, 1, 0.55))
@@ -213,6 +215,22 @@ func occupant_known() -> bool:
 ## What the camera stands behind while you are in here.
 func view_point() -> Vector3:
 	return anchor()
+
+## In first person you look out of its painted eyes, from however high up they
+## are when it is at rest. `eye_out` brings that clear of a wall it hangs on.
+var eye_out := 0.0
+var _eye_height := -1.0
+
+func eye_point() -> Vector3:
+	return World.flat(anchor()) + faces() * eye_out + Vector3(0, maxf(_eye_height, 0.4), 0)
+
+func faces() -> Vector3:
+	return Vector3(sin(yaw), 0, cos(yaw))
+
+## What would be in your way if you were looking out of it: all of it but the
+## rings and fields that say what an ability is doing.
+func own_meshes() -> Array:
+	return find_children("*", "MeshInstance3D", true, false).filter(func(m): return not m.has_meta("no_glow")) + _eyes
 
 ## A big flat thing is all you would see from behind it, so its own ghost sees
 ## through it. `out` is the way it faces.

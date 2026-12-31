@@ -27,6 +27,7 @@ func check(cond: bool, what: String) -> void:
 
 func _ready() -> void:
 	tag = OS.get_environment("NET_ROLE")
+	CameraRig.FIRST_PERSON = tag == "client"      # must make no difference to the host
 	Net.match_started.connect(func():
 		world = load("res://scenes/main.tscn").instantiate()
 		add_child(world))

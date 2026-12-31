@@ -202,6 +202,7 @@ func _animate(delta: float) -> void:
 		_legs[i].rotation.x = sin(_stride * 1.2 + PI * i) * 0.8 * run
 	_model.position = Vector3(0, (0.45 if hung else 0.0) + absf(cos(_stride * 1.2)) * 0.06 * run, 0.0) + _tremble(0.004 if is_haunted() else 0.0)
 	_model.rotation.z = sin(_stride * 1.2) * 0.06 * run
+	eye_out = 0.25 if hung else 0.0
 	_see_through(out_dir(), _skin + [_swirl])
 
 func on_bumped() -> void:
@@ -215,6 +216,9 @@ func destroy() -> void:
 	Sfx.at("wood_break", global_position, 2.0)
 	Fx.burst(world, global_position + Vector3(0, 1.1, 0), Color(0.75, 0.58, 0.28, 0.7), 36, 4.5, 0.2, 0.9, -8.0, true)
 	super()
+
+func faces() -> Vector3:
+	return out_dir()
 
 ## It is flat against a wall, so from behind there would only be bricks. Watch
 ## the floor in front of it instead: the wall fades and you look out of it.

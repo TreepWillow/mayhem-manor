@@ -27,7 +27,7 @@ godot --path ai/godot-prototype                                   # play
 godot --headless --path ai/godot-prototype --import               # FIRST RUN ONLY
 godot --headless --path ai/godot-prototype scenes/selftest.tscn   # 63 rule checks
 godot --headless --path ai/godot-prototype scenes/maptest.tscn    # 78 checks: every map, every object
-godot --headless --path ai/godot-prototype scenes/viewtest.tscn   # 17 checks on who may see and hear what
+godot --headless --path ai/godot-prototype scenes/viewtest.tscn   # 30 checks on who may see and hear what
 ```
 
 > [!warning] A fresh checkout must be imported once
@@ -65,7 +65,9 @@ design rules ported without reinterpretation.
   The 1600×900 room became a **40 × 22.5 m** manor floor. Numbers in `tuning.gd`
   are still written as `250.0 * S` so they stay greppable against these notes.
 - **Camera**: third person whenever one player owns the screen (solo, online). A
-  shared screen keeps the overhead view, tilted 24° at 31 m.
+  shared screen keeps the overhead view, tilted 24° at 31 m. Each player can switch
+  their own screen to **first person** (`V`, or in Settings); it is off by default.
+  Untested question: whether the body is harder to play without seeing behind it.
 - **Through walls**: ghosts see the body and each other glowing through walls, as
   [[Vision and Information]] has it. The body sees no ghosts, so gets no glow.
 - **Art** is modelled in code with one stylised shader: 34 dressed rooms over three maps, an outfit
@@ -120,7 +122,7 @@ Main menu (Play against bots / Share this screen / Play online / Settings / Quit
 menu on `Esc` or gamepad Start, and a settings screen.
 
 **Settings are mostly the balance knobs**, after movement speed (0.75x since the
-designer found the first build too fast), game speed, volume, look sensitivity, camera
+designer found the first build too fast), game speed, first-person view, volume, look sensitivity, camera
 distance and lamp shadows. They are backed by `static var` in `tuning.gd`, persisted to `user://settings.cfg`: body drain, ghost
 regen, missed-dodge cooldown, clock slow factor, body time to win, catch-up regen,
 camera tilt, camera height, fullscreen. Each row says what it does to a match and

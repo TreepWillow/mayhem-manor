@@ -138,7 +138,7 @@ func _glow_like(m: StandardMaterial3D) -> StandardMaterial3D:
 	g.emission_energy_multiplier = 2.5
 	return g
 
-func _lantern(s: Sculpt, arm: Node3D, at: Vector3) -> void:
+static func lantern(s: Sculpt, at: Vector3) -> void:
 	s.rod(Sculpt.METAL, at, at + Vector3(0, -0.07, 0), 0.008, Manor.BRASS)
 	s.lathe(Sculpt.METAL, at + Vector3(0, -0.11, 0), [Vector2(0.065, 0), Vector2(0.03, 0.03), Vector2(0, 0.045)], Manor.BRASS, 10)
 	s.cyl(Sculpt.GLOW, at + Vector3(0, -0.23, 0), 0.042, 0.042, 0.12, Color(1.0, 0.66, 0.28), 10)
@@ -146,6 +146,9 @@ func _lantern(s: Sculpt, arm: Node3D, at: Vector3) -> void:
 		var d := Vector3(sin(TAU * i / 4.0), 0, cos(TAU * i / 4.0)) * 0.055
 		s.rod(Sculpt.METAL, at + d + Vector3(0, -0.24, 0), at + d + Vector3(0, -0.10, 0), 0.006, Manor.BRASS, 5)
 	s.cyl(Sculpt.METAL, at + Vector3(0, -0.255, 0), 0.066, 0.066, 0.025, Manor.BRASS, 10)
+
+func _lantern(s: Sculpt, arm: Node3D, at: Vector3) -> void:
+	lantern(s, at)
 	_lamp = OmniLight3D.new()
 	_lamp.position = at + Vector3(0.1, -0.05, 0.22)
 	_lamp.light_color = Color(1.0, 0.76, 0.46)
@@ -153,6 +156,7 @@ func _lantern(s: Sculpt, arm: Node3D, at: Vector3) -> void:
 	_lamp.omni_range = 7.5
 	_lamp.omni_attenuation = 1.2
 	_lamp.shadow_enabled = true
+	_lamp.light_cull_mask &= ~ViewHand.LAYER
 	arm.add_child(_lamp)
 
 func _hair_and_hat(h: Sculpt, role: String, coat: Color, trim: Color) -> void:

@@ -18,6 +18,7 @@ func setup(p_world: World, pos: Vector3) -> void:
 	super.setup(p_world, pos)
 	display_name = "Mirror"
 	radius = 24.0 * Tuning.S
+	eye_out = 0.25
 
 func label_height() -> float:
 	return 2.7

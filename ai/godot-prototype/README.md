@@ -2,7 +2,7 @@
 
 A standalone Godot 4 project that plays the **body ↔ ghost rotation**, and nothing else.
 
-3D, in third person. Play it alone against bots, online, or sharing a screen.
+3D, in third or first person. Play it alone against bots, online, or sharing a screen.
 
 Built to the cut in [`ai/notes/Prototype Scope Proposal.md`](../notes/Prototype%20Scope%20Proposal.md),
 which names the one question a first playable should answer:
@@ -67,8 +67,8 @@ godot --headless --path ai/godot-prototype scenes/maptest.tscn
 ## Controls
 
 **Alone or online** you have the whole keyboard and mouse, or a gamepad: the mouse
-or right stick turns the camera, and movement and aim follow it. `H` toggles the
-hint line.
+or right stick turns the camera, and movement and aim follow it. `V` (or clicking the
+right stick) switches between third and first person. `H` toggles the hint line.
 
 **Sharing a screen**, two keyboard players always exist, and a third and fourth are
 added if gamepads are connected.
@@ -103,6 +103,16 @@ prototype was 2D, and the design rules port over without reinterpretation.
 sits behind your ghost, your body, or the furniture you are in. As the body it stops at
 walls; as a ghost it passes through them, the outside ones included, and cuts away
 whatever is in between.
+
+**First person**, if you prefer it: `V` during a match, or **First-person view** in
+Settings, and it is remembered. It is a choice about one screen only, so online each
+player picks their own and nobody else can tell. As the body you see your own hand and
+lantern, which points where you look; as a ghost you see from its eyes; in furniture you
+look out of the eyes painted on it, from the floor for a Rug and from above for a
+Bookshelf. Your own model is left out of your view but still casts a shadow. Walls stay
+solid to look at, so a ghost relies on the glow and the marker instead of the cutaway.
+Climbing into something while facing the wall behind it turns you round, and stepping
+out of a mirror or painting leaves you facing the room.
 
 **Seeing through walls.** Anyone a player is entitled to see anywhere in the house
 glows through walls in their colour: for a ghost, that is the body and every other
@@ -148,7 +158,7 @@ the HUD's fading log stop dead rather than running on behind the overlay.
 
 ### Settings
 
-The two speeds come first, then comfort: music and effects volume, look sensitivity, camera
+The two speeds come first, then first-person view and comfort: music and effects volume, look sensitivity, camera
 distance, and lamp shadows (turn those off first if the game runs slowly). The rest
 are the balance numbers a playtest argues about. All apply immediately, including mid-match, and persist to
 `user://settings.cfg`:
@@ -157,6 +167,7 @@ are the balance numbers a playtest argues about. All apply immediately, includin
 | --- | --- | --- |
 | Movement speed | 0.75x | walking, running and rolling for everyone; attacks keep their speed |
 | Game speed | 1.0x | the whole match at once; online, the host's counts for everyone |
+| First-person view | off | your screen only; `V` switches it mid-match |
 | Body sanity drain | 2.0/sec | sets possession length more than anything else |
 | Ghost regen | 1.0/sec | GDD value; how fast a ghost can try again |
 | Missed-dodge cooldown | 5.0s | GDD says 5, `Balance Concerns` argues ~2 |
@@ -483,7 +494,8 @@ scripts/
   sculpt.gd          modelling in code: lathes, boxes, balls, with a material kind
   manor.gd           the house: walls, floors, windows, lamps, furniture
   body_model.gd  ghost_model.gd    the characters, one outfit per role
-  camera_rig.gd      third person, the shared overhead view, the menu's drift
+  camera_rig.gd      third and first person, the shared overhead view, the menu's drift
+  view_hand.gd       your hand and lantern, in first person
   fx.gd  sfx.gd      bursts, rings, the through-wall glow; every sound (autoload)
   world.gd           hub: the floor plan, rules, snapshots, runs succession
   player.gd          one identity across Ghost / Body / Possessing  (Node3D)

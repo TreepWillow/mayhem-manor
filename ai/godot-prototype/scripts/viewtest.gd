@@ -95,6 +95,78 @@ func _ready() -> void:
 	check(Sfx.plays.get("possess", 0) == heard, "the body does not hear the ghost go in")
 	check(Sfx.plays.get("creak", 0) > creaks, "but does hear the furniture creak")
 
+	print("\n--- first person ---")
+	var cam := w.camera
+	var drawn := func(root: Node) -> int:         # how much of it this camera draws
+		var n := 0
+		for m in root.find_children("*", "MeshInstance3D", true, false):
+			if not m.has_meta("no_glow") and m.is_visible_in_tree() and (m.layers & cam.cull_mask) != 0:
+				n += 1
+		return n
+	check(not cam.first_person() and drawn.call(w.host_body.model()) > 0, "it is off unless asked for")
+	var key := InputEventKey.new()
+	key.keycode = KEY_V
+	key.pressed = true
+	cam._unhandled_input(key)
+	check(CameraRig.FIRST_PERSON, "V switches to it")
+	await get_tree().create_timer(0.6).timeout
+	var eye := w.host_body.smooth_position() + Vector3(0, CameraRig.EYE_BODY, 0)
+	check(cam.first_person() and cam.global_position.distance_to(eye) < 0.15, "the camera is at the body's eyes")
+	check(drawn.call(w.host_body.model()) == 0, "which do not see their own head")
+	check(cam._hand.visible, "but do see the hand with the lantern")
+	seen = 0
+	for p in bots:
+		seen += int(p._avatar.visible)
+	check(seen == 0 and not _glows(hider.possessed), "and still no ghosts")
+	me.input.look_yaw = 0.0
+	cam.yaw = 1.1
+	cam.pitch = 0.6
+	await _frames(2)
+	var ahead := Basis(Vector3.UP, 1.1) * Vector3.FORWARD
+	check(me.input.aim_dir(me.global_position, cam).angle_to(ahead) < 0.03, "looking up still aims straight ahead")
+	var glass: ObjMirror = null
+	for o in w.objects:
+		if o is ObjMirror and World.flat_dist(o.global_position, w.host_body.global_position) > 6.0:
+			glass = o
+	cam.yaw = atan2(glass.out_dir().x, glass.out_dir().z)          # nose to the wall
+	w.warp_body(glass.global_position + glass.out_dir() * 1.25)
+	await _frames(4)
+	check((Basis(Vector3.UP, cam.yaw) * Vector3.FORWARD).dot(glass.out_dir()) > 0.98, "out of a mirror, we face the room and not the wall")
+	me.leave_body(Vector3.RIGHT)
+	me._launch_time = 0.0
+	w._give_body_to(body)
+	await get_tree().create_timer(0.6).timeout
+	check(drawn.call(w.host_body.model()) > 0 and _glows(w.host_body), "thrown out, we see the body again, glowing")
+	check(drawn.call(me._avatar) == 0 and not cam._hand.visible, "and not our own ghost, nor the hand")
+	var bad := []
+	var tried := {}
+	for o in w.objects.duplicate():
+		if not is_instance_valid(o) or tried.has(o.display_name):
+			continue
+		if o.occupant != null:
+			o.occupant.release_object()
+		tried[o.display_name] = true
+		me.release_object()
+		me.global_position = o.global_position
+		o.on_possessed(me)
+		me.possessed = o
+		me.state = Player.State.POSSESSING
+		await get_tree().create_timer(0.35).timeout
+		var off := World.flat_dist(cam.global_position, o.anchor())
+		if drawn.call(o) > 0 or off > 0.5 or cam.global_position.y < 0.05 or cam.global_position.y > Manor.CEILING:
+			bad.append("%s (%d drawn, %.1f m off, %.1f m up)" % [o.display_name, drawn.call(o), off, cam.global_position.y])
+	var kinds := {}
+	for o in w.objects:
+		kinds[o.display_name] = true
+	check(tried.size() == kinds.size() and bad.is_empty(), "we can look out of all %d kinds of furniture here %s" % [kinds.size(), bad if not bad.is_empty() else ""])
+	print("        ", ", ".join(tried.keys()))
+	var last := me.possessed
+	cam._unhandled_input(key)
+	await get_tree().create_timer(0.6).timeout
+	check(not cam.first_person() and drawn.call(last) > 0, "V again: back behind it, and it is drawn")
+	check(cam.global_position.distance_to(last.global_position) > 1.0, "with the camera standing off")
+	me.release_object()
+
 	print("\n--- sounds ---")
 	var missing: Array = []
 	var asked := {}

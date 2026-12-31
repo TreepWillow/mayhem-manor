@@ -8,6 +8,7 @@ extends Node
 ## SHOT_AT      seconds before the capture, comma-separated for several
 ## SHOT_BOTS    play solo against this many bots (default: a shared screen)
 ## SHOT_MAP     "manor", "nursery" or "cellars"
+## SHOT_VIEW    "first" for first person
 ## SHOT_STAGE   "body", "ghost" or "trunk": what you are when the match opens
 
 func _ready() -> void:
@@ -24,6 +25,7 @@ func _ready() -> void:
 	Sfx.apply_volumes()
 	if not OS.get_environment("SHOT_MAP").is_empty():
 		Match.map = OS.get_environment("SHOT_MAP")
+	CameraRig.FIRST_PERSON = OS.get_environment("SHOT_VIEW") == "first"
 	if not OS.get_environment("SHOT_SEED").is_empty():
 		seed(int(OS.get_environment("SHOT_SEED")))
 	add_child(load(path).instantiate())
@@ -77,6 +79,7 @@ func _use(world: World, what: String, as_body := false) -> void:
 	me.input.look_yaw = atan2(-aim.x, -aim.z)
 	world.camera._process(0.0)          # it picks its own first heading; have that over with
 	world.camera.yaw = atan2(aim.x, aim.z) if as_body else atan2(-aim.x, -aim.z)
+	world.camera._turn_left = 0.0
 	if as_body and kind == "doll":
 		world.host_body.global_position = world.nav.nearest_open(o.global_position + aim * 5.0)
 	await get_tree().create_timer(0.5).timeout

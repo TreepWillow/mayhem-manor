@@ -276,6 +276,9 @@ func _build_avatar() -> void:
 func smooth_position() -> Vector3:
 	return _shown
 
+func model() -> GhostModel:
+	return _model
+
 func pace() -> float:
 	return _vel.length()
 

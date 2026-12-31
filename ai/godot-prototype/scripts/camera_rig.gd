@@ -2,6 +2,7 @@ class_name CameraRig
 extends Camera3D
 
 ## Third person: behind your ghost, your body, or the trunk you are hiding in.
+## First person, for those who prefer it: out of the eyes of the same three.
 ##
 ## Used whenever a screen belongs to one player (solo, online). A shared screen
 ## has nobody to stand behind, so it keeps the fixed view over the whole house.
@@ -15,6 +16,13 @@ const PITCH_MAX := 0.42
 
 static var SENSITIVITY := 1.0
 static var DISTANCE := 4.4
+static var FIRST_PERSON := false          # this screen's choice; nobody else is told
+
+const FP_PITCH := Vector2(-1.35, 1.25)
+const FP_LEVEL := 0.2                     # a view from behind looks down; eyes look ahead
+const OWN_LAYER := 1 << 19                # what a first-person camera does not draw: yourself
+const EYE_BODY := 1.42
+const EYE_GHOST := 1.32
 
 var world: World
 var follow := false
@@ -28,6 +36,16 @@ var _kick := 0.0
 var _placed := false
 var _orbit := false
 var _outside := 0.0
+var _fp := 0.0                 # 0 behind you, 1 in your head
+var _fp_was := false
+var _eye := Vector3.ZERO
+var _eye_lag := Vector3.ZERO   # so moving into a new head is a glide, not a cut
+var _head_of: Node = null
+var _turn_left := 0.0
+var _hidden: Array = []
+var _hidden_key: Node = null
+var _hand: ViewHand
+var _look_was := Vector2.ZERO
 
 func setup(p_world: World, p_follow: bool) -> void:
 	world = p_world
@@ -35,6 +53,14 @@ func setup(p_world: World, p_follow: bool) -> void:
 	far = 120.0
 	near = 0.06
 	process_priority = 10          # after everyone has moved
+	cull_mask &= ~OWN_LAYER
+	_fp_was = FIRST_PERSON
+	_fp = 1.0 if FIRST_PERSON else 0.0
+	if FIRST_PERSON:
+		pitch += FP_LEVEL
+	_hand = ViewHand.new()
+	_hand.visible = false
+	add_child(_hand)
 	set_follow(p_follow)
 
 func set_follow(on: bool) -> void:
@@ -66,6 +92,13 @@ func backdrop() -> void:
 func shake(amount: float) -> void:
 	_trauma = minf(1.0, _trauma + amount)
 
+## True once this screen really is looking out of somebody's eyes.
+func first_person() -> bool:
+	return follow and _fp > 0.55
+
+func _pitch_limits() -> Vector2:
+	return FP_PITCH if FIRST_PERSON else Vector2(PITCH_MIN, PITCH_MAX)
+
 func _capturing() -> bool:
 	return follow and world.winner == null and not get_tree().paused and not world.menu_open() and world.viewer() != null
 
@@ -74,7 +107,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var m := event as InputEventMouseMotion
 		yaw -= m.relative.x * 0.0026 * SENSITIVITY
-		pitch = clampf(pitch - m.relative.y * 0.0022 * SENSITIVITY, PITCH_MIN, PITCH_MAX)
+		pitch = clampf(pitch - m.relative.y * 0.0022 * SENSITIVITY, _pitch_limits().x, _pitch_limits().y)
+	elif _capturing() and event.is_pressed() and not event.is_echo() \
+			and ((event is InputEventKey and (event as InputEventKey).keycode == KEY_V) \
+			or (event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_RIGHT_STICK)):
+		FIRST_PERSON = not FIRST_PERSON
+		Settings.save()
 
 func _process(delta: float) -> void:
 	if _orbit:
@@ -96,7 +134,12 @@ func _process(delta: float) -> void:
 	if want_capture:
 		var stick := me.input.look_stick() / Engine.time_scale      # turning your head is not part of the match
 		yaw -= stick.x * delta * 2.9 * SENSITIVITY
-		pitch = clampf(pitch - stick.y * delta * 2.1 * SENSITIVITY, PITCH_MIN, PITCH_MAX)
+		pitch -= stick.y * delta * 2.1 * SENSITIVITY
+	if FIRST_PERSON != _fp_was:            # by key, stick or the Settings screen
+		_fp_was = FIRST_PERSON
+		pitch += FP_LEVEL if FIRST_PERSON else -FP_LEVEL
+	pitch = clampf(pitch, _pitch_limits().x, _pitch_limits().y)
+	_fp = move_toward(_fp, 1.0 if FIRST_PERSON else 0.0, delta / Engine.time_scale / 0.28)
 
 	var at := me.global_position
 	var height := 1.25
@@ -165,18 +208,94 @@ func _process(delta: float) -> void:
 		_outside = lerpf(_outside, clampf(over / 1.2, 0.0, 1.0), 1.0 - exp(-9.0 * delta))
 		hole = lerpf(hole, 9.0, _outside)
 
+	var duck := world.host_body.duck() if solid and _fp > 0.0 else 0.0
+	_look_out(me, delta)
+	if _fp > 0.0:
+		pos = pos.lerp(_eye - Vector3(0, duck * 0.62, 0), smoothstep(0.0, 1.0, _fp))
+	_hide_self(me)
+	_hand.visible = solid and first_person()
+	if _hand.visible:
+		_hand.dress(me.body_role_id)
+		var turned := Vector2(wrapf(yaw - _look_was.x, -PI, PI), _look_was.y - pitch) / maxf(delta, 0.001)
+		_hand.animate(delta, pace, turned, duck)
+	_look_was = Vector2(yaw, pitch)
+
 	_trauma = move_toward(_trauma, 0.0, delta * 1.7)
 	var j := _trauma * _trauma
 	var t := Time.get_ticks_msec() / 1000.0
 	global_position = pos + look * Vector3(sin(t * 61.0), sin(t * 53.0 + 1.0), 0) * 0.09 * j
-	rotation = Vector3(pitch + sin(t * 47.0) * 0.02 * j, yaw + sin(t * 41.0) * 0.02 * j, sin(t * 37.0) * 0.035 * j)
+	rotation = Vector3(pitch + sin(t * 47.0) * 0.02 * j, yaw + sin(t * 41.0) * 0.02 * j, sin(t * 37.0) * 0.035 * j - duck * 0.10 * _fp)
 	_kick = lerpf(_kick, clampf(pace / 8.0, 0.0, 1.0), 1.0 - exp(-4.0 * delta))
 	fov = 66.0 + _kick * 7.0
 	RenderingServer.global_shader_parameter_set("cut_focus",
-		Vector4(_focus.x, _focus.y - 0.35, _focus.z, 0.75 if solid else hole))
+		Vector4(_focus.x, _focus.y - 0.35, _focus.z, (0.75 if solid else hole) * (1.0 - _fp)))      # your own eyes do not see through walls
 	if me.input.third_person:
 		me.input.look_yaw = yaw
-		me.input.look_point = _aim_point(at)
+		me.input.look_point = _aim_point(World.flat(_eye) if first_person() else at)
+
+## Where this player's eyes are, whoever or whatever they are being.
+func _look_out(me: Player, delta: float) -> void:
+	var head: Node = me
+	var at := me.smooth_position() + Vector3(0, EYE_GHOST + sin(Time.get_ticks_msec() / 455.0) * 0.03, 0)
+	var o: Possessable = null
+	if me.state == Player.State.BODY:
+		head = world.host_body
+		at = world.host_body.smooth_position() + Vector3(0, EYE_BODY, 0)
+	elif me.state == Player.State.POSSESSING:
+		o = me.possessed_view()
+		if o != null:
+			head = o
+			at = o.eye_point()
+	var jump := _eye - at
+	if head != _head_of:
+		_head_of = head
+		_eye_lag = jump if jump.length() < 5.0 else Vector3.ZERO
+		_turn_left = 0.0
+		if o != null and first_person():
+			# Climbing into something against a wall while facing that wall: turn
+			# round to look out into the room, as the thing itself does.
+			var fwd := Basis(Vector3.UP, yaw) * Vector3.FORWARD
+			var q := PhysicsRayQueryParameters3D.create(at, at + fwd * 1.3, 2)
+			if not world.get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+				_turn_to(o.faces())
+	elif head == world.host_body and jump.length() - _eye_lag.length() > 2.5 and first_person():
+		# Stepped through a mirror or a painting: come out of it facing forwards.
+		for p in world.objects:
+			if is_instance_valid(p) and (p is ObjMirror or p is ObjPainting) and World.flat_dist(p.global_position, at) < 2.2:
+				_turn_to(p.faces())
+				yaw += _turn_left
+				_turn_left = 0.0
+	_eye_lag *= exp(-11.0 * delta)
+	_eye = at + _eye_lag
+	var bit := _turn_left * (1.0 - exp(-9.0 * delta))
+	yaw += bit
+	_turn_left -= bit
+
+func _turn_to(out: Vector3) -> void:
+	_turn_left = wrapf(atan2(-out.x, -out.z) - yaw, -PI, PI)
+
+## Your own head would be all you saw, so this camera leaves you out. You still
+## cast a shadow, and everyone else still sees you.
+func _hide_self(me: Player) -> void:
+	var root: Node = null
+	if first_person():
+		match me.state:
+			Player.State.BODY: root = world.host_body.model()
+			Player.State.POSSESSING: root = me.possessed_view()
+			_: root = me.model()
+	# A model is rebuilt when somebody else's clothes go on, so watch its first part.
+	var key: Node = root.get_child(0) if root != null and root.get_child_count() > 0 else null
+	if key == _hidden_key and (key != null or _hidden.is_empty()):
+		return
+	_hidden_key = key
+	for m in _hidden:
+		if is_instance_valid(m):
+			(m as VisualInstance3D).layers = 1
+	_hidden = []
+	if root != null:
+		_hidden = (root as Possessable).own_meshes() if root is Possessable else root.find_children("*", "MeshInstance3D", true, false)
+		for m in _hidden:
+			(m as VisualInstance3D).layers = OWN_LAYER
 
 ## Where the reticle meets the floor, or a spot well ahead if it never does.
 func _aim_point(from: Vector3) -> Vector3:

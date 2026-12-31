@@ -185,6 +185,13 @@ func _build_visual() -> void:
 func smooth_position() -> Vector3:
 	return _shown
 
+## 0..1..0 across a dodge: how far down a first-person view ducks.
+func duck() -> float:
+	return sin(clampf(_roll_view, 0.0, 1.0) * PI) * (1.0 if _rolling else 0.45)
+
+func model() -> BodyModel:
+	return _model
+
 func pace() -> float:
 	return _speed
 
@@ -212,7 +219,9 @@ func _process(delta: float) -> void:
 			Fx.burst(world, at + Vector3(0, 1.0, 0), Color(0.75, 0.5, 1.0), 40, 5.0, 0.18, 0.8, 1.0)
 	if delta > 0.0 and step.length() < 3.0:
 		_speed = lerpf(_speed, step.length() / delta, 1.0 - exp(-14.0 * delta))
-	if step.length() > 0.004:
+	if world.viewer_is_body() and world.camera.first_person():
+		_facing = world.camera.yaw + PI          # the lantern lights what you look at
+	elif step.length() > 0.004:
 		_facing = lerp_angle(_facing, atan2(step.x, step.z), 1.0 - exp(-13.0 * delta))
 	var off := _shown - global_position
 	_model.position = off

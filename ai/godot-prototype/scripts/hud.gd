@@ -94,6 +94,10 @@ func _key(at: Vector2, key: String, what: String, live := true) -> float:
 	_text(at + Vector2(w + 8, 18), what, 15, Color(PAPER.r, PAPER.g, PAPER.b, a))
 	return w + 8.0 + _width(what, 15) + 24.0
 
+## Offered with the other hints, until those have been read.
+func _view_key() -> Array:
+	return [["V", "Third person" if CameraRig.FIRST_PERSON else "First person", true]] if _help > 0.0 else []
+
 ## A centred row of [key, what, live].
 func _keys(y: float, items: Array) -> void:
 	var total := -24.0
@@ -207,7 +211,9 @@ func _draw_verbs(me: Player) -> void:
 		Player.State.BODY:
 			var hb := world.host_body
 			var cd := hb.dodge_cooldown()
-			_keys(y, [["WASD", "Run", true], ["Space", "Dodge" if cd <= 0.0 else "Dodge  %.1f" % cd, cd <= 0.0]])
+			_keys(y, [["WASD", "Run", true], ["Space", "Dodge" if cd <= 0.0 else "Dodge  %.1f" % cd, cd <= 0.0]] + _view_key())
+			if hb.invulnerable() and world.camera.first_person():      # the bubble is round you, so you cannot see it
+				_panel.draw_arc(c, 24.0, 0, TAU, 48, Color(0.65, 0.88, 1.0, 0.8), 3.0, true)
 			if cd > 0.0:
 				_panel.draw_arc(c, 17.0, -PI / 2, -PI / 2 + TAU * (1.0 - cd / maxf(Tuning.DODGE_CD_MISSED, cd)), 40, Color(1, 0.7, 0.6, 0.7), 3.0, true)
 			_help_line("You are the body. Ghosts are invisible to you: watch for dust, glowing eyes and rattling furniture, and roll as it strikes.")
@@ -221,7 +227,7 @@ func _draw_verbs(me: Player) -> void:
 				if v[1] != "--": keys.append(["RMB", v[1], true])
 				if o is ObjWalker and (o as ObjWalker).walking(): keys.append(["WASD", "Walk", true])
 				keys.append(["Space", "Leave", o.can_release()])
-				_keys(y, keys)
+				_keys(y, keys + _view_key())
 				if not o.status.is_empty() and not o.is_ready():
 					_text(c + Vector2(-150, 46), o.status, 15, PAPER, Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, 300)
 			_help_line("Aim with the mouse. Whoever deals the most damage takes the body next.")
@@ -231,7 +237,7 @@ func _draw_verbs(me: Player) -> void:
 			var items := [["WASD", "Drift", true], ["Shift", "Rush (leaves dust)", true]]
 			if near != null:
 				items.push_front(["Space", "Possess the %s" % near.display_name.to_lower(), true])
-			_keys(y, items)
+			_keys(y, items + _view_key())
 			_help_line("You are a ghost. Pass through walls, find the glowing body, and climb into furniture on its path.")
 	if me.state != Player.State.BODY:
 		var r := Rect2(18, _panel.size.y - 60, 220, 42)
