@@ -8,7 +8,7 @@ extends RefCounted
 ## Vertex colour carries the tint and UVs are in metres with U along the grain,
 ## so a whole room of different woods is still a single material.
 
-enum { PAINT, WOOD, METAL, CLOTH, GLOW, LEAF, MARBLE, PAPER }
+enum { PAINT, WOOD, METAL, CLOTH, GLOW, LEAF, MARBLE, PAPER, STONE }
 
 static var _mats := {}
 var _buf := {}

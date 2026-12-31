@@ -28,6 +28,11 @@ const LOZENGE := 2
 const PARQUET := 3
 const FLAGS := 4
 
+const PINK := Color(0.50, 0.24, 0.30)
+const MINT := Color(0.24, 0.42, 0.36)
+const WHITEWASH := Color(0.62, 0.60, 0.54)
+const ROCK := Color(0.30, 0.29, 0.31)
+
 ## Paper and panelling, floor (pattern, two tints, gloss), and how the room is lit.
 const THEME := {
 	"Library": {"paper": Color(0.10, 0.24, 0.17), "panel": WALNUT, "floor": [PARQUET, Color(0.46, 0.28, 0.15), Color(0.24, 0.13, 0.07), 0.7], "light": Color(1.0, 0.72, 0.42), "power": 2.6},
@@ -40,6 +45,34 @@ const THEME := {
 	"Entrance Hall": {"paper": Color(0.36, 0.22, 0.10), "panel": MAHOGANY, "floor": [LOZENGE, Color(0.72, 0.68, 0.62), Color(0.09, 0.08, 0.11), 1.0], "light": Color(1.0, 0.73, 0.44), "power": 3.2},
 	"Drawing Room": {"paper": Color(0.42, 0.20, 0.30), "panel": Color(0.62, 0.54, 0.44), "floor": [PARQUET, Color(0.50, 0.31, 0.17), Color(0.28, 0.16, 0.09), 0.8], "light": Color(1.0, 0.70, 0.46), "power": 2.4},
 	"Billiard Room": {"paper": Color(0.09, 0.26, 0.24), "panel": EBONY, "floor": [BOARDS, Color(0.34, 0.20, 0.12), Color(0.17, 0.09, 0.06), 0.7], "light": Color(1.0, 0.76, 0.46), "power": 2.4},
+
+	# --- the Nursery Wing: pretty colours, gone slightly off ---
+	"Night Nursery": {"paper": Color(0.20, 0.24, 0.42), "panel": WHITEWASH, "floor": [BOARDS, Color(0.46, 0.33, 0.22), Color(0.26, 0.17, 0.11), 0.5], "light": Color(1.0, 0.74, 0.50), "power": 2.3, "rug": Color(0.14, 0.18, 0.36)},
+	"Schoolroom": {"paper": Color(0.36, 0.38, 0.22), "panel": OAK, "floor": [BOARDS, Color(0.42, 0.28, 0.17), Color(0.22, 0.14, 0.08), 0.5], "light": Color(1.0, 0.78, 0.50), "power": 2.6},
+	"Linen Room": {"paper": Color(0.48, 0.46, 0.40), "panel": WHITEWASH, "floor": [CHECKER, Color(0.62, 0.60, 0.56), Color(0.26, 0.32, 0.36), 0.5], "light": Color(1.0, 0.80, 0.56), "power": 2.4},
+	"West Passage": {"paper": Color(0.40, 0.14, 0.22), "panel": WALNUT, "floor": [BOARDS, Color(0.36, 0.21, 0.13), Color(0.18, 0.10, 0.07), 0.7], "light": Color(1.0, 0.70, 0.42), "power": 2.2},
+	"Playroom": {"paper": PINK, "panel": WHITEWASH, "floor": [PARQUET, Color(0.52, 0.36, 0.22), Color(0.32, 0.20, 0.12), 0.6], "light": Color(1.0, 0.74, 0.50), "power": 3.0, "rug": Color(0.42, 0.14, 0.20)},
+	"Toy Theatre": {"paper": Color(0.34, 0.05, 0.10), "panel": EBONY, "floor": [BOARDS, Color(0.30, 0.17, 0.10), Color(0.15, 0.08, 0.05), 0.8], "light": Color(1.0, 0.64, 0.36), "power": 2.8},
+	"Back Landing": {"paper": Color(0.32, 0.24, 0.13), "panel": MAHOGANY, "floor": [LOZENGE, Color(0.66, 0.60, 0.52), Color(0.20, 0.08, 0.10), 0.9], "light": Color(1.0, 0.73, 0.44), "power": 3.0, "rug": Color(0.30, 0.05, 0.08)},
+	"East Passage": {"paper": Color(0.12, 0.26, 0.30), "panel": WALNUT, "floor": [BOARDS, Color(0.36, 0.21, 0.13), Color(0.18, 0.10, 0.07), 0.7], "light": Color(1.0, 0.70, 0.42), "power": 2.2},
+	"Nanny's Room": {"paper": Color(0.34, 0.22, 0.38), "panel": Color(0.56, 0.48, 0.42), "floor": [PARQUET, Color(0.46, 0.29, 0.17), Color(0.26, 0.15, 0.09), 0.7], "light": Color(1.0, 0.70, 0.46), "power": 2.3, "rug": Color(0.24, 0.10, 0.28)},
+	"Doll Hospital": {"paper": MINT, "panel": WHITEWASH, "floor": [CHECKER, Color(0.70, 0.70, 0.66), Color(0.18, 0.28, 0.26), 0.7], "light": Color(0.90, 0.92, 0.80), "power": 2.7},
+	"Sewing Room": {"paper": Color(0.44, 0.30, 0.14), "panel": OAK, "floor": [BOARDS, Color(0.44, 0.29, 0.17), Color(0.24, 0.14, 0.08), 0.6], "light": Color(1.0, 0.76, 0.48), "power": 2.5, "rug": Color(0.34, 0.16, 0.08)},
+
+	# --- the Cellars: bare stone, so no paper, no panels, no pictures ---
+	"Boiler Room": {"stone": true, "paper": Color(0.34, 0.25, 0.22), "panel": ROCK, "floor": [FLAGS, Color(0.30, 0.26, 0.25), Color(0.15, 0.13, 0.13), 0.3], "light": Color(1.0, 0.52, 0.24), "power": 2.6},
+	"Root Cellar": {"stone": true, "paper": Color(0.33, 0.31, 0.25), "panel": ROCK, "floor": [FLAGS, Color(0.32, 0.29, 0.23), Color(0.17, 0.15, 0.12), 0.2], "light": Color(1.0, 0.72, 0.40), "power": 2.4},
+	"Ice House": {"stone": true, "paper": Color(0.30, 0.38, 0.46), "panel": ROCK, "floor": [FLAGS, Color(0.36, 0.44, 0.52), Color(0.18, 0.24, 0.32), 0.9], "light": Color(0.55, 0.80, 1.0), "power": 2.4},
+	"Strongroom": {"stone": true, "paper": Color(0.30, 0.29, 0.34), "panel": ROCK, "floor": [CHECKER, Color(0.38, 0.37, 0.40), Color(0.12, 0.11, 0.14), 0.7], "light": Color(1.0, 0.78, 0.40), "power": 2.4},
+	"Crypt": {"stone": true, "paper": Color(0.27, 0.32, 0.31), "panel": ROCK, "floor": [LOZENGE, Color(0.44, 0.46, 0.44), Color(0.12, 0.15, 0.16), 0.5], "light": Color(0.62, 0.90, 0.70), "power": 2.4},
+	"Still Room": {"stone": true, "paper": Color(0.36, 0.28, 0.22), "panel": ROCK, "floor": [FLAGS, Color(0.36, 0.28, 0.22), Color(0.18, 0.13, 0.10), 0.4], "light": Color(1.0, 0.70, 0.38), "power": 2.6},
+	"Catacombs": {"stone": true, "paper": Color(0.36, 0.33, 0.27), "panel": ROCK, "floor": [FLAGS, Color(0.34, 0.31, 0.26), Color(0.16, 0.14, 0.12), 0.2], "light": Color(0.80, 0.90, 0.55), "power": 2.0},
+	"Cellar Steps": {"stone": true, "paper": Color(0.35, 0.31, 0.30), "panel": ROCK, "floor": [FLAGS, Color(0.38, 0.35, 0.34), Color(0.19, 0.17, 0.17), 0.4], "light": Color(1.0, 0.74, 0.46), "power": 2.8},
+	"North Tunnel": {"stone": true, "paper": Color(0.30, 0.28, 0.32), "panel": ROCK, "floor": [FLAGS, Color(0.30, 0.28, 0.30), Color(0.15, 0.14, 0.16), 0.5], "light": Color(1.0, 0.66, 0.36), "power": 2.2},
+	"South Tunnel": {"stone": true, "paper": Color(0.30, 0.28, 0.32), "panel": ROCK, "floor": [FLAGS, Color(0.30, 0.28, 0.30), Color(0.15, 0.14, 0.16), 0.5], "light": Color(1.0, 0.66, 0.36), "power": 2.2},
+	"West Tunnel": {"stone": true, "paper": Color(0.30, 0.28, 0.32), "panel": ROCK, "floor": [FLAGS, Color(0.30, 0.28, 0.30), Color(0.15, 0.14, 0.16), 0.5], "light": Color(1.0, 0.66, 0.36), "power": 2.2},
+	"East Tunnel": {"stone": true, "paper": Color(0.30, 0.28, 0.32), "panel": ROCK, "floor": [FLAGS, Color(0.30, 0.28, 0.30), Color(0.15, 0.14, 0.16), 0.5], "light": Color(1.0, 0.66, 0.36), "power": 2.2},
+	"Wine Vault": {"stone": true, "paper": Color(0.36, 0.24, 0.24), "panel": ROCK, "floor": [LOZENGE, Color(0.42, 0.34, 0.30), Color(0.20, 0.10, 0.11), 0.5], "light": Color(1.0, 0.68, 0.38), "power": 2.8},
 }
 
 var world: World
@@ -65,12 +98,13 @@ func _init(p_world: World) -> void:
 	world.add_child(upper)
 
 func build() -> void:
+	_plan_decor()
 	_floors()
 	for r in world.wall_rects:
 		var c: Vector2 = r.get_center()
 		_shell.box(Sculpt.PAINT, du(c.x, c.y, CEILING / 2.0),
 			Vector3(r.size.x * Tuning.S, CEILING, r.size.y * Tuning.S), Color(0.10, 0.07, 0.08), 0.004)
-	for room in World.ROOMS:
+	for room in world.rooms:
 		for side in "NSWE":
 			_dress(room, side)
 	for d in world.doorways:
@@ -79,8 +113,8 @@ func build() -> void:
 	_pictures()
 	_sconces()
 	_chandeliers()
-	_fireplace("Library", "W", 280.0)
-	_fireplace("Drawing Room", "E", 785.0)
+	for f in world.map.fires:
+		_fireplace(f[0], f[1], f[2])
 	_front_door()
 	_shell.node(walls)
 	_lintels.node(upper)
@@ -114,7 +148,7 @@ func _floors() -> void:
 	var base := Vis.box(Vector3(Tuning.ROOM_W, 0.2, Tuning.ROOM_H), Color(0.05, 0.03, 0.03))
 	base.position = Vector3(Tuning.ROOM_W / 2.0, -0.11, Tuning.ROOM_H / 2.0)
 	world.add_child(base)
-	for r in World.ROOMS:
+	for r in world.rooms:
 		var f: Array = THEME[r.name].floor
 		var c: Vector2 = (r.rect as Rect2).get_center()
 		_plane(du(c.x, c.y), r.rect.size * Tuning.S, shader_mat("floor",
@@ -123,25 +157,15 @@ func _floors() -> void:
 		var c: Vector2 = (d.rect as Rect2).get_center()
 		_plane(du(c.x, c.y), d.rect.size * Tuning.S, shader_mat("floor",
 			{"pattern": BOARDS, "tint_a": Color(0.30, 0.17, 0.10), "tint_b": Color(0.15, 0.08, 0.05), "gloss": 0.6}))
-	var crimson := Color(0.36, 0.04, 0.07)
-	var gold := Color(0.78, 0.56, 0.24)
-	for g in [
-		[230, 195, 6.6, 4.4, Color(0.10, 0.20, 0.14), gold],
-		[680, 190, 10.2, 4.2, crimson, gold],
-		[1055, 185, 4.8, 3.6, Color(0.08, 0.13, 0.30), gold],
-		[800, 442, 37.0, 1.7, crimson, gold],
-		[810, 640, 6.4, 4.0, crimson, gold],
-		[1192, 700, 5.2, 4.2, Color(0.30, 0.14, 0.26), Color(0.85, 0.70, 0.52)],
-		[1460, 705, 4.8, 4.6, Color(0.05, 0.20, 0.18), gold],
-	]:
+	for g in _decor_list("rugs"):
 		_plane(du(g[0], g[1], 0.012), Vector2(g[2], g[3]), shader_mat("rug",
 			{"size": Vector2(g[2], g[3]), "field": g[4], "trim": g[5]}))
 
 ## Position `along` a room's wall, facing into the room: +Z is the way out of the
 ## wall, +X runs along it, so decor is all modelled facing the same way.
-static func on_wall(room: String, side: String, along: float) -> Transform3D:
+func on_wall(room: String, side: String, along: float) -> Transform3D:
 	var r := Rect2()
-	for q in World.ROOMS:
+	for q in world.rooms:
 		if q.name == room:
 			r = q.rect
 	match side:
@@ -150,11 +174,11 @@ static func on_wall(room: String, side: String, along: float) -> Transform3D:
 		"W": return Transform3D(Basis(Vector3.UP, PI / 2.0), du(r.position.x, along))
 		_: return Transform3D(Basis(Vector3.UP, -PI / 2.0), du(r.end.x, along))
 
-## Panel and paper every stretch of wall this side of the room actually has.
-func _dress(room: Dictionary, side: String) -> void:
+## The stretches of wall this side of a room actually has: Vector2(from, to).
+func _runs(room: Dictionary, side: String) -> Array:
 	var r: Rect2 = room.rect
-	var th: Dictionary = THEME[room.name]
 	var horiz := side == "N" or side == "S"
+	var out: Array = []
 	for w in world.wall_rects:
 		var touching := false
 		match side:
@@ -166,14 +190,100 @@ func _dress(room: Dictionary, side: String) -> void:
 			continue
 		var a: float = maxf(w.position.x if horiz else w.position.y, r.position.x if horiz else r.position.y)
 		var b: float = minf(w.end.x if horiz else w.end.y, r.end.x if horiz else r.end.y)
-		if b - a < 2.0:
-			continue
-		_panel_run(on_wall(room.name, side, (a + b) / 2.0), (b - a) * Tuning.S, th)
+		if b - a >= 2.0:
+			out.append(Vector2(a, b))
+	return out
+
+func _dress(room: Dictionary, side: String) -> void:
+	for q in _runs(room, side):
+		_panel_run(on_wall(room.name, side, (q.x + q.y) / 2.0), (q.y - q.x) * Tuning.S, THEME[room.name])
+
+func _is_hall(room: String) -> bool:
+	for r in world.rooms:
+		if r.name == room:
+			return r.get("hall", false)
+	return false
+
+var _plan := {}
+
+func _decor_list(what: String) -> Array:
+	return _plan.get(what, [])
+
+## What hangs where. A plan can say so itself; otherwise every run of wall is
+## filled in turn with windows (outside walls), pictures and sconces, leaving
+## room for whatever possessable things already stand against it.
+func _plan_decor() -> void:
+	const HUNG := ["painting", "mirror", "window"]
+	const STOOD := ["shelf", "dresser", "clock", "piano"]
+	var given: Dictionary = world.map.get("decor", {})
+	var clear := func(room: String, side: String, along: float, kinds: Array, gap: float) -> bool:
+		var p := on_wall(room, side, along).origin / Tuning.S
+		for o in world.map.objects:
+			if o[0] in kinds and Vector2(o[1], o[2]).distance_to(Vector2(p.x, p.z)) < gap:
+				return false
+		return true
+	if not given.is_empty():
+		for what in given:
+			_plan[what] = given[what]
+			if what in ["sconces", "windows", "pictures"]:
+				_plan[what] = given[what].filter(func(q): return clear.call(q[0], q[1], q[2], HUNG, 44.0 if what != "sconces" else 34.0))
+		return
+	for what in ["sconces", "windows", "pictures", "chandeliers", "rugs"]:
+		_plan[what] = []
+	var front: Array = world.map.front
+	for room in world.rooms:
+		var r: Rect2 = room.rect
+		var th: Dictionary = THEME[room.name]
+		var stone: bool = th.get("stone", false)
+		var n := 0
+		for side in "NSWE":
+			var outer: bool = {"N": r.position.y < 25.0, "S": r.end.y > 875.0, "W": r.position.x < 25.0, "E": r.end.x > 1575.0}[side]
+			for q in _runs(room, side):
+				var count := int((q.y - q.x) / 92.0)
+				for i in count:
+					var along: float = q.x + (q.y - q.x) * (i + 0.5) / count
+					n += 1
+					if not clear.call(room.name, side, along, HUNG + STOOD, 52.0):
+						continue
+					if room.name == front[0] and side == front[1] and absf(along - front[2]) < 80.0:
+						continue
+					var hearth := false
+					for f in world.map.fires:
+						hearth = hearth or (f[0] == room.name and f[1] == side and absf(along - f[2]) < 70.0)
+					if hearth:
+						continue
+					if stone:
+						if n % 2 == 0:
+							_plan.sconces.append([room.name, side, along])
+					elif outer and n % 2 == 1:
+						_plan.windows.append([room.name, side, along, 1.1])
+					elif n % 3 == 0:
+						_plan.sconces.append([room.name, side, along])
+					else:
+						_plan.pictures.append([room.name, side, along, 1.1 if n % 5 == 0 else 0.75, 0.85 if n % 5 == 0 else 0.95])
+		var wide := r.size.x >= r.size.y
+		var lamps := maxi(1, roundi(maxf(r.size.x, r.size.y) / (290.0 if room.get("hall", false) else 420.0)))
+		for i in lamps:
+			var u := (i + 0.5) / lamps
+			_plan.chandeliers.append([room.name, r.position.x + r.size.x * (u if wide else 0.5), r.position.y + r.size.y * (0.5 if wide else u)])
+		if th.has("rug"):
+			_plan.rugs.append([r.get_center().x, r.get_center().y, r.size.x * Tuning.S * 0.62, r.size.y * Tuning.S * 0.62, th.rug, Maps.GOLD])
 
 func _panel_run(x: Transform3D, len: float, th: Dictionary) -> void:
 	var s := _shell
 	var panel: Color = th.panel
 	var rot := x.basis
+	if th.get("stone", false):
+		var off := Vector2(x.origin.x + x.origin.z, 0)
+		s.sheet(Sculpt.STONE, x * Vector3(-len / 2.0, 0, 0.012), rot.x * len, Vector3.UP * CEILING, rot.z, th.paper, off)
+		s.box(Sculpt.STONE, x * Vector3(0, 0.12, 0.05), Vector3(len, 0.24, 0.1), th.paper * 0.75, 0.03, rot)
+		s.box(Sculpt.STONE, x * Vector3(0, CEILING - 0.16, 0.07), Vector3(len, 0.2, 0.14), th.paper * 0.9, 0.04, rot)
+		var piers := int(len / 2.6)
+		for i in piers:
+			var lx := -len / 2.0 + len * (i + 1.0) / (piers + 1.0)
+			s.box(Sculpt.STONE, x * Vector3(lx, CEILING / 2.0, 0.07), Vector3(0.42, CEILING, 0.14), th.paper * 1.1, 0.03, rot)
+			s.box(Sculpt.STONE, x * Vector3(lx, CEILING - 0.42, 0.13), Vector3(0.56, 0.2, 0.26), th.paper * 1.2, 0.05, rot)
+		return
 	var at := func(lx: float, ly: float, lz: float) -> Vector3: return x * Vector3(lx, ly, lz)
 	var kind: int = Sculpt.WOOD if panel.get_luminance() < 0.35 else Sculpt.PAINT
 	s.box(kind, at.call(0, RAIL / 2.0, 0.01), Vector3(len, RAIL, 0.03), panel * 0.8, 0.004, rot)
@@ -210,24 +320,29 @@ func _doorway(d: Dictionary) -> void:
 				Vector3(span + 0.56, 0.07, 0.17), WALNUT, 0.02, rot)
 			# The strip of wall over the door takes the paper of the room it faces.
 			var face := o + rot * Vector3(0, 0, f * (deep / 2.0 + 0.3))
-			var paper: Color = THEME.get(world.room_at(face), THEME["The Gallery"]).paper
-			_lintels.sheet(Sculpt.PAPER, o + rot * Vector3(-span / 2.0, DOOR_TOP, f * (deep / 2.0 + 0.008)),
+			var paper: Color = THEME.get(world.room_at(face), THEME[world.rooms[0].name]).paper
+			var bare: bool = THEME.get(world.room_at(face), {}).get("stone", false)
+			_lintels.sheet(Sculpt.STONE if bare else Sculpt.PAPER, o + rot * Vector3(-span / 2.0, DOOR_TOP, f * (deep / 2.0 + 0.008)),
 				rot.x * span, Vector3.UP * (CEILING - DOOR_TOP), rot.z * f, paper, Vector2(o.x + o.z, 0))
 	_lintels.box(Sculpt.PAINT, o + Vector3(0, (CEILING + DOOR_TOP) / 2.0, 0),
 		Vector3(span, CEILING - DOOR_TOP, deep), Color(0.10, 0.07, 0.08), 0.004, rot)
 
 func _ceilings() -> void:
-	for r in World.ROOMS:
+	for r in world.rooms:
 		var c: Vector2 = (r.rect as Rect2).get_center()
 		var size: Vector2 = r.rect.size * Tuning.S
 		var s := Sculpt.new()
 		var o := du(c.x, c.y, CEILING)
 		s.sheet(Sculpt.PAINT, o + Vector3(-size.x / 2, 0, -size.y / 2), Vector3(size.x, 0, 0),
 			Vector3(0, 0, size.y), Vector3.DOWN, Color(0.34, 0.29, 0.25))
+		var stone: bool = THEME[r.name].get("stone", false)
 		var beams := maxi(int(size.x / 2.2), 1)
 		for i in beams:
-			s.box(Sculpt.WOOD, o + Vector3(-size.x / 2 + size.x * (i + 0.5) / beams, -0.09, 0),
-				Vector3(0.22, 0.2, size.y), WALNUT * 0.8, 0.03)
+			s.box(Sculpt.STONE if stone else Sculpt.WOOD, o + Vector3(-size.x / 2 + size.x * (i + 0.5) / beams, -0.09, 0),
+				Vector3(0.36 if stone else 0.22, 0.24 if stone else 0.2, size.y), (THEME[r.name].paper as Color) * 0.9 if stone else WALNUT * 0.8, 0.04)
+		if stone:
+			s.node(upper)
+			continue
 		# The rose the chandelier hangs from.
 		s.lathe(Sculpt.PAINT, o, [Vector2(0.75, 0.0), Vector2(0.7, -0.05), Vector2(0.45, -0.06),
 			Vector2(0.3, -0.12), Vector2(0.0, -0.14)], Color(0.45, 0.39, 0.32), 20)
@@ -311,15 +426,7 @@ func _candle(s: Sculpt, holder: Node3D, at: Vector3, h := 0.16, lit := true) -> 
 		flame(holder, at + Vector3(0, h, 0), 0.13)
 
 func _sconces() -> void:
-	for q in [
-		["The Gallery", "N", 275], ["The Gallery", "N", 480], ["The Gallery", "N", 860],
-		["The Gallery", "N", 1150], ["The Gallery", "N", 1470], ["The Gallery", "S", 260],
-		["The Gallery", "S", 640], ["The Gallery", "S", 1080], ["The Gallery", "S", 1390],
-		["Library", "S", 90], ["Library", "S", 290], ["Dining Room", "S", 545], ["Dining Room", "S", 760],
-		["Study", "S", 960], ["Study", "S", 1140], ["Entrance Hall", "N", 645], ["Entrance Hall", "N", 985],
-		["Drawing Room", "N", 1090], ["Drawing Room", "N", 1290], ["Billiard Room", "N", 1390],
-		["Kitchen", "N", 260], ["Scullery", "N", 445],
-	]:
+	for q in _decor_list("sconces"):
 		var x := on_wall(q[0], q[1], q[2])
 		var at := x * Vector3(0, 1.75, 0.03)
 		_decor.lathe(Sculpt.METAL, at, [Vector2(0, 0.0), Vector2(0.075, 0.01), Vector2(0.06, 0.03),
@@ -331,14 +438,10 @@ func _sconces() -> void:
 			_candle(_decor, walls, tip, 0.12)
 
 func _chandeliers() -> void:
-	for q in [["Library", 230, 195], ["Dining Room", 600, 190], ["Dining Room", 760, 190],
-			["Study", 1055, 185], ["Conservatory", 1395, 195], ["The Gallery", 130, 442],
-			["The Gallery", 440, 442], ["The Gallery", 800, 442], ["The Gallery", 1120, 442],
-			["The Gallery", 1450, 442], ["Kitchen", 235, 700], ["Scullery", 490, 700],
-			["Entrance Hall", 810, 640], ["Drawing Room", 1192, 700], ["Billiard Room", 1460, 705]]:
+	for q in _decor_list("chandeliers"):
 		var th: Dictionary = THEME[q[0]]
 		var at := du(q[1], q[2])
-		var big: bool = q[0] != "The Gallery" and q[0] != "Scullery"
+		var big: bool = q[0] != "The Gallery" and q[0] != "Scullery" and not _is_hall(q[0])
 		var r := 0.52 if big else 0.32
 		var y := 2.62
 		var s := Sculpt.new()
@@ -385,15 +488,8 @@ func _motes() -> void:
 # ---------------------------------------------------------------------------
 
 func _windows() -> void:
-	for q in [
-		["Library", "N", 205, 1.1], ["Dining Room", "N", 620, 1.1], ["Dining Room", "N", 710, 1.1],
-		["Study", "N", 1080, 1.1], ["Conservatory", "N", 1310, 1.9], ["Conservatory", "N", 1400, 1.9],
-		["Conservatory", "N", 1490, 1.9], ["Conservatory", "E", 110, 1.9], ["Conservatory", "E", 210, 1.9],
-		["The Gallery", "W", 442, 1.1], ["Kitchen", "S", 200, 1.1], ["Kitchen", "S", 310, 1.1],
-		["Scullery", "S", 490, 0.9], ["Entrance Hall", "S", 975, 1.1], ["Drawing Room", "S", 1135, 1.1],
-		["Billiard Room", "S", 1465, 1.1], ["Billiard Room", "E", 780, 1.1],
-	]:
-		_window(on_wall(q[0], q[1], q[2]), q[3], q[0] != "Conservatory" and q[0] != "Kitchen" and q[0] != "Scullery",
+	for q in _decor_list("windows"):
+		_window(on_wall(q[0], q[1], q[2]), q[3], not q[0] in ["Conservatory", "Kitchen", "Scullery", "Playroom", "Linen Room"],
 			(THEME[q[0]].paper as Color))
 
 func _window(x: Transform3D, w: float, curtains: bool, tone: Color) -> void:
@@ -436,18 +532,10 @@ func _window(x: Transform3D, w: float, curtains: bool, tone: Color) -> void:
 func _pictures() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7                       # the same ancestors hang here every night
-	for q in [
-		["Library", "W", 120, 0.8, 1.0], ["Library", "E", 290, 0.7, 0.9], ["Dining Room", "W", 290, 0.8, 1.0],
-		["Dining Room", "E", 120, 1.2, 0.9], ["Dining Room", "S", 490, 0.7, 0.9], ["Dining Room", "S", 840, 0.7, 0.9],
-		["Study", "W", 110, 0.8, 1.0], ["Study", "E", 290, 0.7, 0.9],
-		["The Gallery", "N", 85, 0.7, 0.9], ["The Gallery", "N", 375, 1.2, 0.9], ["The Gallery", "N", 545, 0.7, 0.9],
-		["The Gallery", "N", 930, 0.9, 1.1], ["The Gallery", "N", 1210, 0.8, 1.0], ["The Gallery", "S", 330, 0.8, 1.0],
-		["The Gallery", "S", 410, 0.7, 0.9], ["The Gallery", "S", 1020, 0.8, 1.0], ["The Gallery", "S", 1310, 1.1, 0.85],
-		["Entrance Hall", "E", 740, 0.9, 1.1], ["Entrance Hall", "W", 690, 0.8, 1.0], ["Entrance Hall", "N", 820, 0.8, 1.0],
-		["Drawing Room", "W", 750, 0.9, 1.1], ["Billiard Room", "W", 800, 0.8, 1.0], ["Billiard Room", "E", 640, 1.2, 0.85],
-	]:
+	for q in _decor_list("pictures"):
 		_portrait(on_wall(q[0], q[1], q[2]), q[3], q[4], 1.85, rng)
-	_portrait(on_wall("Entrance Hall", "S", 810), 1.7, 1.25, 2.55, rng)
+	if world.map_id() == "manor":
+		_portrait(on_wall("Entrance Hall", "S", 810), 1.7, 1.25, 2.55, rng)
 
 func _portrait(x: Transform3D, w: float, h: float, y: float, rng: RandomNumberGenerator) -> void:
 	var s := _decor
@@ -523,7 +611,7 @@ static func _seeded(n: int) -> RandomNumberGenerator:
 	return r
 
 func _front_door() -> void:
-	var x := on_wall("Entrance Hall", "S", 640)
+	var x := on_wall(world.map.front[0], world.map.front[1], world.map.front[2])
 	var rot := x.basis
 	var s := _decor
 	for k in [-1.0, 1.0]:
@@ -560,7 +648,8 @@ func furnish(id: String, r: Rect2) -> void:
 		"sofa_n": _sofa(s, w, d, 1.0)
 		"sofa_s": _sofa(s, w, d, -1.0)
 		"billiards": _billiards(s, w, d)
-		_: return                      # a collider dressed elsewhere: the hearths
+		"hearth": return               # dressed by _fireplace
+		_: Props.build(id, s, n, w, d, self)
 	s.node(n)
 
 func _table(s: Sculpt, w: float, d: float, h: float, col: Color, legs := 2) -> void:

@@ -3,7 +3,7 @@ shader_type spatial;
 // picks the tint, UVs are in metres with U along the grain.
 #include "common.gdshaderinc"
 
-uniform int kind = 0;   // paint, wood, metal, cloth, glow, leaf, marble, wallpaper
+uniform int kind = 0;   // paint, wood, metal, cloth, glow, leaf, marble, wallpaper, stone
 
 instance uniform vec4 haunt : source_color = vec4(0.0);   // rgb, a = strength
 instance uniform float charge = 0.0;                      // 0..1 while winding up
@@ -83,6 +83,19 @@ void fragment() {
 		// Damp creeping down from the cornice and soot over the rail.
 		c *= 0.72 + 0.4 * fbm(UV * vec2(0.9, 0.5));
 		rough = mix(0.88, 0.5, d);
+	} else if (kind == 8) {
+		// Coursed rubble: staggered blocks, each its own shade, wet near the floor.
+		vec2 cell = vec2(0.66, 0.34);
+		vec2 g = UV / cell;
+		float row = floor(g.y);
+		g.x += mod(row, 2.0) * 0.5 + 0.17 * sin(row * 2.7);
+		vec2 f = fract(g);
+		vec2 e = min(f, 1.0 - f) * cell;
+		float wob = 0.012 * vnoise(UV * 14.0);
+		float face = smoothstep(0.006, 0.030, min(e.x, e.y) - wob);
+		float shade = vnoise(floor(g) * 7.31 + 3.0);
+		c *= mix(0.30, 0.72 + 0.55 * shade, face) * (0.78 + 0.36 * fbm(UV * 4.0));
+		rough = 0.92 - 0.35 * smoothstep(1.1, 0.0, wp.y) * face;
 	}
 	if (haunt.a > 0.0) {
 		float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.0);

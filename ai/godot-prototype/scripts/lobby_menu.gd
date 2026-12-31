@@ -17,6 +17,8 @@ var _mode_pick: OptionButton
 var _first_pick: OptionButton
 var _frag_row: HBoxContainer
 var _frag_pick: OptionButton
+var _map_pick: OptionButton
+var _frag_note: Label
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -65,6 +67,12 @@ func _build() -> void:
 		Net.set_config("mode", "koth" if i == 0 else "fragments"))
 	_host_box.add_child(_row("Game mode", _mode_pick))
 
+	_map_pick = OptionButton.new()
+	for id in Maps.ORDER:
+		_map_pick.add_item("%s  --  %s" % [Maps.get_map(id).name, Maps.get_map(id).blurb])
+	_map_pick.item_selected.connect(func(i: int): Net.set_config("map", Maps.ORDER[i]))
+	_host_box.add_child(_row("House", _map_pick))
+
 	_first_pick = OptionButton.new()
 	_first_pick.item_selected.connect(_on_first_body_picked)
 	_host_box.add_child(_row("Starts with the body", _first_pick))
@@ -72,15 +80,12 @@ func _build() -> void:
 	_frag_pick = OptionButton.new()
 	# One fragment per room, so the manor's room count is the hard ceiling --
 	# the note asks for this to be surfaced rather than silently clamped.
-	for n in range(1, World.ROOMS.size() + 1):
-		_frag_pick.add_item("%d" % n, n)
 	_frag_pick.item_selected.connect(func(i: int):
 		Net.set_config("fragments", _frag_pick.get_item_id(i)))
 	_frag_row = _row("Fragments each", _frag_pick)
 	_host_box.add_child(_frag_row)
-	_host_box.add_child(Ui.note(
-		"Fragments are placed one per room, so %d is the most this manor can hold."
-		% World.ROOMS.size()))
+	_frag_note = Ui.note("")
+	_host_box.add_child(_frag_note)
 
 	col.add_child(Ui.rule())
 
@@ -132,6 +137,15 @@ func _refresh() -> void:
 	_frag_row.visible = Net.config.get("mode", "koth") == "fragments"
 	_mode_pick.select(0 if Net.config.get("mode", "koth") == "koth" else 1)
 	_rebuild_first_body()
+	var map: String = Net.config.get("map", "manor")
+	_map_pick.select(maxi(0, Maps.ORDER.find(map)))
+	var most := Maps.room_count(map)
+	if _frag_pick.item_count != most:
+		_frag_pick.clear()
+		for n in range(1, most + 1):
+			_frag_pick.add_item("%d" % n, n)
+	_frag_note.text = "Fragments are placed one per room, so %d is the most this house can hold." % most
+	_frag_note.visible = _frag_row.visible
 	var frag: int = Net.config.get("fragments", 3)
 	_frag_pick.select(clampi(frag - 1, 0, _frag_pick.item_count - 1))
 

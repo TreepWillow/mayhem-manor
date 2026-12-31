@@ -87,6 +87,67 @@ const SHELF_FALL_DAMAGE := 14.0           # GUESS
 const SHELF_FALL_RADIUS := 78.0 * S       # GUESS
 const SHELF_BREAK_HITS := 3               # GUESS
 
+# --- The rest of the catalog -------------------------------------------------
+# Cooldowns, durations and use counts are the designer's (ai/notes/Object
+# Catalog.md). No damage, speed or range is written down anywhere: all GUESS.
+const CHAIR_WINDUP := 0.26                # GUESS: quicker than a Trunk...
+const CHAIR_LUNGE_DIST := 165.0 * S       # GUESS: ...shorter...
+const CHAIR_DAMAGE := 9.0                 # GUESS: ...and softer
+
+const BARREL_CD := 3.0                    # GDD
+const BARREL_WINDUP := 0.45               # GUESS
+const BARREL_SPEED := 360.0 * S           # GUESS: faster than the body can run
+const BARREL_DAMAGE := 12.0               # GUESS
+const BARREL_HIT_RADIUS := 30.0 * S       # GUESS
+
+const RUG_CD := 3.0                       # GDD
+const RUG_WINDUP := 0.30                  # GUESS
+const RUG_TIME := 0.38                    # GUESS
+const RUG_LENGTH := 172.0 * S             # GUESS
+const RUG_DAMAGE := 10.0                  # GUESS
+
+const DISHES_USES := 2                    # GDD
+const DISHES_FLOAT := 2.0                 # GDD
+const DISHES_SPREAD := 34.0               # GUESS: degrees, seven pieces across it
+const DISH_DAMAGE := 5.0                  # GUESS: each; two or three connect
+
+const WINDOW_WINDUP := 0.55               # GUESS
+const WINDOW_RANGE := 185.0 * S           # GUESS
+const WINDOW_ANGLE := 36.0                # GUESS: half the cone, degrees
+const WINDOW_DAMAGE := 18.0               # GUESS: one use, so it should sting
+
+const DOLL_WALK_TIME := 3.0               # GDD
+const DOLL_WALK_CD := 5.0                 # GDD
+const DOLL_SLASH_CD := 2.0                # GDD
+const DOLL_SPEED := 275.0 * S             # GUESS: a little faster than the body
+const DOLL_SLASH_WINDUP := 0.22           # GUESS
+const DOLL_SLASH_RANGE := 56.0 * S        # GUESS
+const DOLL_DAMAGE := 9.0                  # GUESS
+
+const CANDLE_WALK_TIME := 5.0             # GDD
+const CANDLE_SPEED := 235.0 * S           # GUESS: a little slower than the body
+const CANDLE_FLAME_WINDUP := 0.32         # GUESS
+const CANDLE_FLAME_RANGE := 145.0 * S     # GUESS
+const CANDLE_FLAME_ANGLE := 28.0          # GUESS
+const CANDLE_DAMAGE := 16.0               # GUESS
+
+const PAINTING_WALK_TIME := 3.0           # GDD
+const PAINTING_WALK_CD := 3.0             # GDD
+const PAINTING_PORTAL_TIME := 3.0         # GDD
+const PAINTING_PORTAL_CD := 10.0          # GDD
+const PAINTING_SPEED := 215.0 * S         # GUESS
+const PAINTING_BREAK_HITS := 3            # GUESS: the same as a locked door
+
+const LAMP_CD := 10.0                     # GDD
+const LAMP_DARK_TIME := 3.0               # GDD
+const LAMP_RANGE := 320.0 * S             # GUESS: "nearby"
+
+const PIANO_CD := 5.0                     # GDD
+const PIANO_CHARGE := 0.9                 # GUESS
+const PIANO_RADIUS := 185.0 * S           # GUESS
+const PIANO_WAVE_SPEED := 460.0 * S       # GUESS
+const PIANO_DAMAGE := 14.0                # GUESS
+
 # --- Door: terrain control --------------------------------------------------
 const DOOR_TOGGLE_CD := 0.5               # GDD
 const DOOR_LOCK_CD := 1.0                 # GDD

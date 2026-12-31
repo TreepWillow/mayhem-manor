@@ -102,6 +102,9 @@ func _make_hand(length: float, wide: float, z: float) -> Node3D:
 	add_child(pivot)
 	return pivot
 
+func verbs() -> Array:
+	return ["Slow time", "Toll (inside the field)"]
+
 func is_ready() -> bool:
 	return _aura_cd <= 0.0 and _aura_time <= 0.0
 
@@ -167,12 +170,12 @@ func _process(delta: float) -> void:
 	_hand_small.rotation.z = -_spin * 0.5 / 12.0 - 1.1
 	_pendulum.rotation.z = sin(_spin * PI) * 0.13
 
-	var extra := ""
+	var note := ""
 	if occupant_known():
 		if active:
-			extra = "slowing time  %.1f" % _aura_time
+			note = "slowing time  %.1f" % _aura_time
 		elif _aura_cd > 0.0:
-			extra = "ready in %.1f" % _aura_cd
+			note = "ready in %.1f" % _aura_cd
 		else:
-			extra = "READY"
-	update_common(extra)
+			note = "READY"
+	update_common(note)

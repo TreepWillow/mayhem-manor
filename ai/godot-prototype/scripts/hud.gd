@@ -215,8 +215,13 @@ func _draw_verbs(me: Player) -> void:
 			_reticle(c, me.color)
 			var o := me.possessed_view()
 			if o != null:
-				var v := _verbs_of(o)
-				_keys(y, [["LMB", v[0], o.is_ready()], ["RMB", v[1], true], ["Space", "Leave", o.can_release()]])
+				var v := o.verbs()
+				var keys := []
+				if v[0] != "--": keys.append(["LMB", v[0], o.is_ready()])
+				if v[1] != "--": keys.append(["RMB", v[1], true])
+				if o is ObjWalker and (o as ObjWalker).walking(): keys.append(["WASD", "Walk", true])
+				keys.append(["Space", "Leave", o.can_release()])
+				_keys(y, keys)
 				if not o.status.is_empty() and not o.is_ready():
 					_text(c + Vector2(-150, 46), o.status, 15, PAPER, Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, 300)
 			_help_line("Aim with the mouse. Whoever deals the most damage takes the body next.")
@@ -235,12 +240,6 @@ func _draw_verbs(me: Player) -> void:
 		var n := "%d" % int(me.sanity)
 		_text(r.position + Vector2(208 - _width(n, 14), 17), n, 14, PAPER)
 		_meter(Rect2(r.position + Vector2(10, 24), Vector2(200, 9)), me.sanity / Tuning.SANITY_MAX, me.color)
-
-func _verbs_of(o: Possessable) -> Array:
-	if o is ObjBox: return ["Lunge", "--"]
-	if o is ObjBookshelf: return ["Throw a book", "Topple"]
-	if o is ObjClock: return ["Slow time", "Toll (inside the field)"]
-	return ["Open / close", "Lock"]
 
 func _help_line(s: String) -> void:
 	if _help <= 0.0:
@@ -300,7 +299,7 @@ func _draw_plan(me: Player) -> void:
 	var here := world.host_body.global_position if me.state == Player.State.BODY else me.global_position
 	var room := world.room_at(here)
 	_text(o + Vector2(3, -7), room if not room.is_empty() else "Between the walls", 13, GILT, Ui.head_font())
-	for r in World.ROOMS:
+	for r in world.rooms:
 		var rect: Rect2 = r.rect
 		_panel.draw_rect(Rect2(o + rect.position * k, rect.size * k),
 			Color(0.80, 0.70, 0.52, 0.34 if r.name == room else 0.15))
@@ -308,6 +307,11 @@ func _draw_plan(me: Player) -> void:
 		var rect: Rect2 = d.rect
 		_panel.draw_rect(Rect2(o + rect.position * k, rect.size * k), Color(0.80, 0.70, 0.52, 0.22))
 	var ghost := me.state != Player.State.BODY
+	# The mirrors never move, so both sides may know the network. Only being
+	# there tells you whether one can be trusted.
+	for obj in world.objects:
+		if is_instance_valid(obj) and obj is ObjMirror:
+			_panel.draw_circle(to.call(obj.global_position), 3.2, (obj as ObjMirror).tone())
 	if world.mode() == "fragments":
 		for f in world.fragments_for_local():
 			var c: Vector2 = to.call(f)
@@ -315,7 +319,7 @@ func _draw_plan(me: Player) -> void:
 		_panel.draw_rect(Rect2((to.call(world.front_door) as Vector2) - Vector2(5, 0), Vector2(10, 4)), Color(1, 0.9, 0.6))
 	if ghost:
 		for obj in world.objects:
-			if is_instance_valid(obj) and not obj is ObjDoor:
+			if is_instance_valid(obj) and not obj is ObjDoor and not obj is ObjMirror:
 				_panel.draw_circle(to.call(obj.global_position), 1.8, Color(1, 1, 1, 0.35))
 		for p in world.players:
 			if p != me and p.state != Player.State.BODY:

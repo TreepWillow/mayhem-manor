@@ -154,7 +154,19 @@ func _ready() -> void:
 	check(box.occupant == null and g1.state == Player.State.GHOST, "release frees the object")
 
 	# out of range
-	g1.global_position = box.global_position + Vector3(Tuning.POSSESS_RANGE + box.radius + 1.0, 0, 0)
+	# The furthest spot from everything, on a map with something in every room.
+	var lonely := Vector3.ZERO
+	var gap := 0.0
+	for i in 400:
+		var at := Vector3(randf_range(1, Tuning.ROOM_W - 1), 0, randf_range(1, Tuning.ROOM_H - 1))
+		var near := INF
+		for o in w.objects:
+			near = minf(near, World.flat_dist(at, o.anchor()) - o.radius)
+		if near > gap:
+			gap = near
+			lonely = at
+	check(gap > Tuning.POSSESS_RANGE, "there is somewhere out of reach of everything (%.1f m)" % gap)
+	g1.global_position = lonely
 	g1._try_possess()
 	check(g1.state == Player.State.GHOST, "possession refused beyond contact range")
 
@@ -255,7 +267,7 @@ func _ready() -> void:
 		"no role selected leaves every number exactly as tuning.gd set it")
 
 	# ---------------------------------------------------------------------
-	print("\n--- the manor floor plan ---")
+	print("\n--- the manor floor plan (every map: scenes/maptest.tscn) ---")
 	var kinds := {"box": 0, "shelf": 0, "clock": 0, "door": 0}
 	for o in w.objects:
 		if o is ObjBox: kinds.box += 1
@@ -269,7 +281,7 @@ func _ready() -> void:
 	# No safe rooms. The layout exists so that wherever the body runs, something
 	# is in reach; a room with nothing in it is a rest stop.
 	var bare: Array = []
-	for r in World.ROOMS:
+	for r in w.rooms:
 		var rect: Rect2 = r.rect
 		var has_one := false
 		for o in w.objects:
@@ -384,7 +396,7 @@ func _unreachable_rooms(w: World) -> Array:
 				queue.append(nxt)
 
 	var missing: Array = []
-	for r in World.ROOMS:
+	for r in w.rooms:
 		var rect: Rect2 = r.rect
 		var got := false
 		for cell in seen:

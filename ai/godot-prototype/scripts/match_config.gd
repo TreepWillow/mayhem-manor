@@ -18,6 +18,7 @@ static var style := "local"
 static var bots := 3
 static var difficulty := 1
 static var mode := "koth"
+static var map := "manor"
 ## Three is over in about 13 seconds against bots; six gives ghosts a chance.
 static var fragments := 6
 static var body_role := "cleric"
@@ -36,13 +37,16 @@ static func load_saved() -> void:
 	bots = clampi(int(c.get_value("solo", "bots", bots)), 1, MAX_BOTS)
 	difficulty = clampi(int(c.get_value("solo", "difficulty", difficulty)), 0, 2)
 	mode = "fragments" if c.get_value("solo", "mode", mode) == "fragments" else "koth"
-	fragments = clampi(int(c.get_value("solo", "fragments", fragments)), 1, World.ROOMS.size())
+	map = str(c.get_value("solo", "map", map))
+	if not map in Maps.ORDER:
+		map = "manor"
+	fragments = clampi(int(c.get_value("solo", "fragments", fragments)), 1, Maps.room_count(map))
 	body_role = Roles.body_role(str(c.get_value("solo", "body_role", body_role))).id
 	ghost_role = Roles.ghost_role(str(c.get_value("solo", "ghost_role", ghost_role))).id
 
 static func save() -> void:
 	var c := ConfigFile.new()
-	for k in ["bots", "difficulty", "mode", "fragments", "body_role", "ghost_role"]:
-		c.set_value("solo", k, {"bots": bots, "difficulty": difficulty, "mode": mode,
+	for k in ["bots", "difficulty", "mode", "map", "fragments", "body_role", "ghost_role"]:
+		c.set_value("solo", k, {"bots": bots, "difficulty": difficulty, "mode": mode, "map": map,
 			"fragments": fragments, "body_role": body_role, "ghost_role": ghost_role}[k])
 	c.save(PATH)

@@ -27,6 +27,7 @@ var _trauma := 0.0
 var _kick := 0.0
 var _placed := false
 var _orbit := false
+var _outside := 0.0
 
 func setup(p_world: World, p_follow: bool) -> void:
 	world = p_world
@@ -103,6 +104,7 @@ func _process(delta: float) -> void:
 	var dist := DISTANCE
 	var solid := false
 	var pace := 0.0
+	var hole := 1.7
 	match me.state:
 		Player.State.BODY:
 			at = world.host_body.smooth_position()
@@ -115,12 +117,23 @@ func _process(delta: float) -> void:
 			dist = DISTANCE + 0.9
 			var o := me.possessed_view()
 			if o != null:
-				at = World.flat(o.anchor())
+				at = World.flat(o.view_point())
+				if o.view_point() != o.anchor():
+					hole = 2.6
+				else:
+					# With a wall close behind it, stand off a little, so that the
+					# wall is behind the thing we are following and can fade.
+					var fwd := Basis(Vector3.UP, yaw) * Vector3.FORWARD
+					var from := at + fwd * 0.3 + Vector3.UP
+					var q := PhysicsRayQueryParameters3D.create(from, from - fwd * 1.3, 2)
+					var hit := world.get_world_3d().direct_space_state.intersect_ray(q)
+					if not hit.is_empty():
+						at += fwd * clampf(1.3 - from.distance_to(hit.position), 0.0, 1.0)
 		_:
 			at = me.smooth_position()
 			pace = me.pace()
 	var target := World.flat(at) + Vector3(0, height, 0)
-	if not _placed or _focus.distance_to(target) > 14.0:
+	if not _placed or _focus.distance_to(target) > 5.0:
 		_focus = target
 		if not _placed:
 			# Start out looking down the longest view: along the house.
@@ -146,8 +159,11 @@ func _process(delta: float) -> void:
 	_dist = room if room < _dist else lerpf(_dist, room, 1.0 - exp(-5.0 * delta))
 	var pos := _focus + off * _dist
 	if not solid:
-		pos.x = clampf(pos.x, 0.75, Tuning.ROOM_W - 0.75)
-		pos.z = clampf(pos.z, 0.75, Tuning.ROOM_H - 0.75)
+		# Backed up against the outside of the house: go through it, and fade
+		# most of that wall rather than a porthole, like opening a doll's house.
+		var over := maxf(maxf(0.75 - pos.x, pos.x - Tuning.ROOM_W + 0.75), maxf(0.75 - pos.z, pos.z - Tuning.ROOM_H + 0.75))
+		_outside = lerpf(_outside, clampf(over / 1.2, 0.0, 1.0), 1.0 - exp(-9.0 * delta))
+		hole = lerpf(hole, 9.0, _outside)
 
 	_trauma = move_toward(_trauma, 0.0, delta * 1.7)
 	var j := _trauma * _trauma
@@ -157,7 +173,7 @@ func _process(delta: float) -> void:
 	_kick = lerpf(_kick, clampf(pace / 8.0, 0.0, 1.0), 1.0 - exp(-4.0 * delta))
 	fov = 66.0 + _kick * 7.0
 	RenderingServer.global_shader_parameter_set("cut_focus",
-		Vector4(_focus.x, _focus.y - 0.35, _focus.z, 0.75 if solid else 1.7))
+		Vector4(_focus.x, _focus.y - 0.35, _focus.z, 0.75 if solid else hole))
 	if me.input.third_person:
 		me.input.look_yaw = yaw
 		me.input.look_point = _aim_point(at)

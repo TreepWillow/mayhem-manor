@@ -25,6 +25,8 @@ var display_name := "Object"
 var radius := 26.0 * Tuning.S
 ## Which way it faces when nobody is swinging it. 0 is towards +Z.
 var yaw := 0.0
+## Whatever else the floor plan said about it, e.g. a Mirror's colour.
+var extra := ""
 
 ## What the occupant's HUD shows about this object.
 var status := ""
@@ -96,11 +98,38 @@ static func _foot(centre: Vector3, size: Vector2) -> Rect2:
 func can_release() -> bool:
 	return true
 
+## What the two buttons do in here, for the HUD. "--" is nothing.
+func verbs() -> Array:
+	return ["--", "--"]
+
 func primary(_aim: Vector3) -> void:
 	pass
 
 func secondary(_aim: Vector3) -> void:
 	pass
+
+## Host only, every frame: the occupant's movement keys, for furniture with legs.
+func steer(_move: Vector3, _delta: float) -> void:
+	pass
+
+# --- how a bot uses it ---
+
+## 0..1: how much good this would do against a body standing at `at`.
+func usefulness(_at: Vector3) -> float:
+	return 0.0
+
+## Press whatever is worth pressing. True while this is a good place to be.
+func bot_act(_bot: BotInput) -> bool:
+	return false
+
+## Is `at` inside a cone from here, with nothing solid in the way?
+func in_cone(at: Vector3, dir: Vector3, reach_: float, half_angle: float) -> bool:
+	var to := World.flat(at - global_position)
+	if to.length() > reach_:
+		return false
+	if to.length() > 0.45 and rad_to_deg(to.angle_to(dir)) > half_angle:
+		return false
+	return world.open_between(global_position + dir * 0.15, at)
 
 ## The authoritative per-type state a client needs to draw this object.
 ## Occupancy is handled by World instead, because who is inside is filtered
@@ -181,15 +210,28 @@ func is_haunted() -> bool:
 func occupant_known() -> bool:
 	return occupant != null and not world.viewer_is_body()
 
+## What the camera stands behind while you are in here.
+func view_point() -> Vector3:
+	return anchor()
+
+## A big flat thing is all you would see from behind it, so its own ghost sees
+## through it. `out` is the way it faces.
+func _see_through(out: Vector3, flat: Array) -> void:
+	var cam := get_viewport().get_camera_3d()
+	var behind := occupant != null and occupant == world.viewer() and cam != null \
+		and (cam.global_position - global_position).dot(out) < 0.0
+	for g in flat:
+		(g as GeometryInstance3D).transparency = 0.78 if behind else 0.0
+
 ## The middle of the thing as drawn, for a camera to hang behind.
 func anchor() -> Vector3:
 	return global_position
 
-## Refresh everything that says what is going on in here. `extra` carries what
+## Refresh everything that says what is going on in here. `note` carries what
 ## the occupant needs to read -- ammo, cooldowns -- and `charge` is how far
 ## through a wind-up it is, 0..1.
-func update_common(extra := "", charge := 0.0) -> void:
-	status = extra
+func update_common(note := "", charge := 0.0) -> void:
+	status = note
 	var haunted := is_haunted()
 	var col := Color(0.72, 0.80, 0.95)        # somebody; the body never learns who
 	if occupant_known():
@@ -229,7 +271,7 @@ func update_common(extra := "", charge := 0.0) -> void:
 			e.scale.y = 0.12 if t < 0.13 else 1.0 + charge * 0.5
 	_label.visible = world.viewer() == null and not world.attract
 	if _label.visible:
-		_label.text = display_name if extra.is_empty() else "%s  %s" % [display_name, extra]
+		_label.text = display_name if note.is_empty() else "%s  %s" % [display_name, note]
 		_label.modulate = Color(1, 1, 1, 0.75) if occupant_known() else Color(1, 1, 1, 0.45)
 
 ## A pair of slanted, glowing eyes that open when something moves in.

@@ -86,6 +86,13 @@ func _build_visual() -> void:
 	x.node(_seal, Vector3.ZERO, false)
 	_seal.visible = false
 
+func verbs() -> Array:
+	return ["Open / close", "Lock"]
+
+## Where the shut leaf stands, in design units.
+func leaf_rect() -> Rect2:
+	return _foot(position, _size)
+
 func can_possess() -> bool:
 	return occupant == null and not _broken
 

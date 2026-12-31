@@ -63,6 +63,8 @@ var front_door := Vector3.ZERO
 var solid_rects: Array[Rect2] = []
 var wall_rects: Array[Rect2] = []
 var doorways: Array = []              # [{rect, vertical}], design units
+var map := {}                         # the floor plan, from scripts/maps.gd
+var rooms: Array = []                 # [{name, rect}]
 var manor: Manor
 var env: Environment
 var nav: Nav
@@ -152,9 +154,11 @@ func _tick_presentation(delta: float) -> void:
 	if me != null:
 		# The body has a lantern and not much else; the dead see far, and cold.
 		var body := me.state == Player.State.BODY
-		var k := 1.0 - exp(-3.0 * delta)
-		env.fog_density = lerpf(env.fog_density, 0.055 if body else 0.012, k)
-		env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.42 if body else 0.72, k)
+		var dark := body and dim_left > 0.0       # a Lamp has put its eyes out
+		var k := 1.0 - exp(-(9.0 if dark else 3.0) * delta)
+		env.fog_density = lerpf(env.fog_density, 0.42 if dark else (0.055 if body else 0.012), k)
+		env.fog_light_energy = lerpf(env.fog_light_energy, 0.15 if dark else 1.0, k)
+		env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.10 if dark else (0.42 if body else 0.72), k)
 		env.ambient_light_color = env.ambient_light_color.lerp(
 			Color(0.52, 0.48, 0.70) if body else Color(0.36, 0.62, 0.86), k)
 		env.adjustment_saturation = lerpf(env.adjustment_saturation, 1.14 if body else 0.92, k)
@@ -243,6 +247,8 @@ func _process(delta: float) -> void:
 				_broadcast()
 		else:
 			_send_local_input()
+	warp_cd = maxf(0.0, warp_cd - delta)
+	dim_left = maxf(0.0, dim_left - delta)
 	if not is_server:
 		return
 	if winner == null:
@@ -374,7 +380,7 @@ var stat_hits := 0
 var stat_blocks := 0
 
 func room_at(pos: Vector3) -> String:
-	for r in ROOMS:
+	for r in rooms:
 		if (r.rect as Rect2).grow(12.0).has_point(Vector2(pos.x, pos.z) / Tuning.S):
 			return r.name
 	return ""
@@ -430,8 +436,11 @@ func _age_dust(delta: float) -> void:
 		node.position.y += delta * 0.25
 		node.set_instance_shader_parameter("tone", Color(0.62, 0.60, 0.68, a * 0.34))
 
-func book_landed(at: Vector3) -> void:
-	Sfx.at("book_hit", at, -1.0)
+func book_landed(at: Vector3, kind := Book.BOOK) -> void:
+	if kind == Book.PLATE or kind == Book.KNIFE:
+		Sfx.at("dish_smash", at, -5.0, 0.15)
+	else:
+		Sfx.at("book_hit", at, -1.0)
 	Fx.burst(self, at, Color(0.95, 0.9, 0.78, 0.7), 12, 2.6, 0.13, 0.7, -3.0, true)
 
 func register_book(b: Book) -> void:
@@ -516,7 +525,7 @@ func _snapshot_for(peer: int) -> Dictionary:
 	for b in _books:
 		if is_instance_valid(b):
 			ks.append([b.net_id, b.global_position.x, b.global_position.z,
-				atan2(b.dir.x, b.dir.z)])
+				atan2(b.dir.x, b.dir.z), b.kind])
 
 	var ds := []
 	for d in pending_dust:
@@ -549,7 +558,7 @@ func _snapshot_for(peer: int) -> Dictionary:
 		"b": [host_body.global_position.x, host_body.global_position.z,
 			body_idx, host_body.invulnerable()],
 		"p": ps, "o": os, "k": ks, "d": ds, "w": win_idx,
-		"f": fs, "ft": fragment_target, "bf": bfs,
+		"f": fs, "ft": fragment_target, "bf": bfs, "dm": dim_left,
 	}
 
 func _player_for_peer(peer: int) -> Player:
@@ -611,6 +620,7 @@ func apply_snapshot(s: Dictionary) -> void:
 	_apply_books(s.k)
 	for d in s.d:
 		spawn_dust(Vector3(d[0], 0.0, d[1]))
+	dim_left = s.get("dm", 0.0)
 	winner = _player_at(s.w)
 
 func _player_at(idx: int) -> Player:
@@ -627,7 +637,8 @@ func _apply_books(list: Array) -> void:
 		seen[id] = true
 		var node: Node3D = _client_books.get(id)
 		if node == null or not is_instance_valid(node):
-			node = Book.make_model(Vector3(sin(e[3]), 0, cos(e[3])))
+			node = Book.make_model(Vector3(sin(e[3]), 0, cos(e[3])), e[4])
+			node.set_meta("kind", e[4])
 			add_child(node)
 			node.position = Vector3(e[1], Tuning.PROJECTILE_Y, e[2])
 			_client_books[id] = node
@@ -636,7 +647,7 @@ func _apply_books(list: Array) -> void:
 		if not seen.has(id):
 			var n = _client_books[id]
 			if is_instance_valid(n):
-				book_landed(n.global_position)
+				book_landed(n.global_position, n.get_meta("kind", 0))
 				n.queue_free()
 			_client_books.erase(id)
 
@@ -738,223 +749,132 @@ func _wall_v(x: float, from_z: float, to_z: float, gaps: Array = []) -> void:
 		_add_wall(Rect2(x, run.x, Tuning.WALL_DU, run.y - run.x))
 
 # ---------------------------------------------------------------------------
-# The manor
+# The manor: whichever plan scripts/maps.gd has under this match's map
 # ---------------------------------------------------------------------------
-#
-# A floor plan, not an arena. The layout rule falls out of what the objects can
-# do: a trap only threatens the body if the body has to walk past it, so the
-# manor is built to deny open ground.
-#
-#   - Corridors are lined, not empty. The Gallery is the quickest way across the
-#     house and every stretch of it is covered by something.
-#   - Rooms have their middles taken up -- the dining table, the billiard table,
-#     the kitchen island, the staircase -- so crossing one means hugging a wall,
-#     and the walls are where the furniture stands.
-#   - A room is only left open where a real manor would leave it open: the
-#     Drawing Room seats people round the edges, the Conservatory keeps its
-#     planting in the middle.
-#   - Every room has at least two ways out, most of them an enfilade door
-#     through to the next room, so a chase has somewhere to go and the Door
-#     objects have a route worth denying.
-#
-#       0         430      900    1180        1576
-#       +---------+--------+------+-----------+  24
-#       | LIBRARY | DINING | STUDY|CONSERVATRY|
-#       |   []    |  []    |  []  |    []     |      [] = doorway
-#       +---[]----+--[]----+-[]---+----[]-----+  360
-#       |              THE GALLERY            |
-#       +--[]--+-[]-+-[]--[]-+--[]--+---[]----+  500
-#       |KITCHEN|SCU| ENTRANCE |DRAWING|BILLIARD|
-#       |       |LLY|   HALL   |       |       |
-#       +-------+---+----------+-------+-------+  876
-#             400  560       1030    1330
 
-const GALLERY_N := 360.0        # the Gallery's north wall
-const GALLERY_S := 500.0        # and its south wall
-
-## Interior extents, used for the floor tints and the room names.
-const ROOMS := [
-	{"name": "Library",       "rect": Rect2(24, 24, 406, 336),    "tint": Color(0.165, 0.130, 0.145)},
-	{"name": "Dining Room",   "rect": Rect2(454, 24, 446, 336),   "tint": Color(0.155, 0.130, 0.175)},
-	{"name": "Study",         "rect": Rect2(924, 24, 256, 336),   "tint": Color(0.140, 0.130, 0.150)},
-	{"name": "Conservatory",  "rect": Rect2(1204, 24, 372, 336),  "tint": Color(0.120, 0.160, 0.145)},
-	{"name": "The Gallery",   "rect": Rect2(24, 384, 1552, 116),  "tint": Color(0.175, 0.150, 0.195)},
-	{"name": "Kitchen",       "rect": Rect2(24, 524, 376, 352),   "tint": Color(0.140, 0.150, 0.160)},
-	{"name": "Scullery",      "rect": Rect2(424, 524, 136, 352),  "tint": Color(0.115, 0.120, 0.130)},
-	{"name": "Entrance Hall", "rect": Rect2(584, 524, 446, 352),  "tint": Color(0.180, 0.150, 0.170)},
-	{"name": "Drawing Room",  "rect": Rect2(1054, 524, 276, 352), "tint": Color(0.165, 0.130, 0.160)},
-	{"name": "Billiard Room", "rect": Rect2(1354, 524, 222, 352), "tint": Color(0.130, 0.150, 0.140)},
-]
+func map_id() -> String:
+	if Net.is_online:
+		return Net.config.get("map", "manor")
+	return "manor" if attract else Match.map
 
 func _build_room() -> void:
+	map = Maps.get_map(map_id())
+	rooms = map.rooms
 	manor = Manor.new(self)
 	var W := Tuning.ROOM_W_DU
 	var H := Tuning.ROOM_H_DU
 	var t := Tuning.WALL_DU
-
-	# Outer shell
 	_add_wall(Rect2(0, 0, W, t))
 	_add_wall(Rect2(0, H - t, W, t))
 	_add_wall(Rect2(0, 0, t, H))
 	_add_wall(Rect2(W - t, 0, t, H))
-
-	# --- the Gallery's two long walls, one doorway per room ------------------
-	_wall_h(GALLERY_N, t, W - t, [
-		Vector2(150, 240),       # Library
-		Vector2(600, 690),       # Dining Room   (door)
-		Vector2(1010, 1100),     # Study
-		Vector2(1330, 1420),     # Conservatory
-	])
-	_wall_h(GALLERY_S, t, W - t, [
-		Vector2(120, 210),       # Kitchen
-		Vector2(470, 545),       # Scullery      (service width)
-		Vector2(700, 790),       # Entrance Hall, west opening
-		Vector2(850, 940),       # Entrance Hall, east opening
-		Vector2(1150, 1240),     # Drawing Room
-		Vector2(1430, 1510),     # Billiard Room
-	])
-
-	# --- north range, with the enfilade doors between rooms ------------------
-	_wall_v(430, t, GALLERY_N + t, [Vector2(120, 210)])    # Library  <-> Dining (door)
-	_wall_v(900, t, GALLERY_N + t, [Vector2(230, 320)])    # Dining   <-> Study
-	_wall_v(1180, t, GALLERY_N + t, [Vector2(100, 190)])   # Study    <-> Conservatory
-
-	# --- south range ---------------------------------------------------------
-	_wall_v(400, GALLERY_S, H - t, [Vector2(700, 780)])    # Kitchen  <-> Scullery
-	_wall_v(560, GALLERY_S, H - t, [Vector2(760, 840)])    # Scullery <-> Hall (door)
-	_wall_v(1030, GALLERY_S, H - t, [Vector2(560, 650)])   # Hall     <-> Drawing (door)
-	_wall_v(1330, GALLERY_S, H - t, [Vector2(620, 710)])   # Drawing  <-> Billiard
-
-	_build_furniture()
-
-## Static pieces. None of this is possessable -- it exists to decide where the
-## body is allowed to walk, which is what puts it inside the reach of the things
-## that are.
-func _build_furniture() -> void:
-	const TABLE := 0.78             # stops books: cover
-	const LOW := 0.40               # body only; books pass over
-	const TALL := 1.30
-
-	# Library -- a reading table you have to walk around, into the shelves.
-	_add_furniture(Rect2(140, 150, 180, 90), TABLE, "library_table")
-	# Dining Room -- the long table. The room's whole job is to deny the middle.
-	_add_furniture(Rect2(520, 150, 320, 80), TABLE, "dining_table")
-	# Study -- a desk, which in a room this narrow is most of the floor.
-	_add_furniture(Rect2(990, 140, 140, 70), TABLE, "desk")
-	# Conservatory -- planting in the centre, a walk round the outside.
-	_add_furniture(Rect2(1320, 140, 160, 110), LOW, "planter")
-
-	# Kitchen -- counter down one wall, island off-centre, a lane between them.
-	_add_furniture(Rect2(24, 560, 61, 260), TABLE, "counter")
-	_add_furniture(Rect2(150, 660, 170, 90), TABLE, "island")
-
-	# Entrance Hall -- the stair fills the south wall, the centre table splits
-	# what is left, so the house's crossroads is never a clear run.
-	_add_furniture(Rect2(700, 762, 220, 114), TALL, "stairs")
-	_add_furniture(Rect2(760, 620, 100, 70), TABLE, "hall_table")
-
-	# Drawing Room -- seating round the edge, middle deliberately clear. The
-	# sofas are low, so books cross the room even when the body cannot.
-	_add_furniture(Rect2(1075, 560, 120, 40), LOW, "sofa_n")
-	_add_furniture(Rect2(1075, 800, 120, 40), LOW, "sofa_s")
-
-	# Billiard Room -- the table, centred, with a squeeze down either side.
-	_add_furniture(Rect2(1400, 655, 120, 100), TABLE, "billiards")
-
-	# The two hearths stand just proud of their walls.
-	_add_furniture(Rect2(24, 240, 12, 80), TALL, "hearth")
-	_add_furniture(Rect2(1318, 745, 12, 80), TALL, "hearth")
+	for q in map.walls_h:
+		_wall_h(q[0], q[1], q[2], q[3])
+	for q in map.walls_v:
+		_wall_v(q[0], q[1], q[2], q[3])
+	# Static pieces decide where the body is allowed to walk, which is what puts
+	# it inside the reach of the things that are possessable.
+	for q in map.furniture:
+		_add_furniture(q[0], q[1], q[2])
 	manor.build()
 	if not Settings.FANCY_LIGHT:
 		manor.set_shadows(false)
 
+static func make_object(kind: String) -> Possessable:
+	match kind:
+		"box": return ObjBox.new()
+		"chair": return ObjChair.new()
+		"barrel": return ObjBarrel.new()
+		"rug": return ObjRug.new()
+		"shelf": return ObjBookshelf.new()
+		"dresser": return ObjDresser.new()
+		"dishes": return ObjDishes.new()
+		"window": return ObjWindow.new()
+		"doll": return ObjDoll.new()
+		"candle": return ObjCandle.new()
+		"painting": return ObjPainting.new()
+		"mirror": return ObjMirror.new()
+		"clock": return ObjClock.new()
+		"lamp": return ObjLamp.new()
+		"piano": return ObjPiano.new()
+	push_error("no such object: " + kind)
+	return null
+
 func _build_objects() -> void:
-	# Placed so that every route through the house passes something. The
-	# Gallery is covered end to end; each room keeps at least one piece within
-	# reach of the line the furniture forces the body along.
-	var defs := [
-		# --- the Gallery: the fastest way across, and the most watched -------
-		["box", 300, 410],          # north side, narrowing the west end
-		["clock", 745, 408],        # long-case clock, clear of the Dining door it
-		                            # used to stand in front of; its aura covers the
-		                            # Dining and Hall doorways at once
-		["box", 980, 474],          # south side, opposite the Hall openings
-		["box", 1270, 410],
-		["shelf", 1562, 442, -90],  # east end, firing the full length west
-
-		# --- north range -----------------------------------------------------
-		["shelf", 110, 35],         # Library, against the north wall
-		["shelf", 300, 35],
-		["box", 395, 300],          # Library, by the Dining door
-		["shelf", 520, 35],         # Dining sideboard, north lane
-		["box", 790, 60],           # north lane past the table
-		["box", 640, 325],          # south lane, right where the Gallery door
-		                            # puts you when the table turns you aside
-		["shelf", 960, 35],         # Study
-		["box", 1250, 62],          # Conservatory
-
-		# --- south range -----------------------------------------------------
-		["box", 115, 700],          # Kitchen, in the lane between counter and island
-		["box", 492, 640],          # Scullery -- a 3.4 m service room, so one
-		                            # box covers the whole of it
-		["clock", 612, 600, 90],    # Entrance Hall
-		["box", 980, 720],          # Hall, in the lane east of the stair
-		["shelf", 1316, 700, -90],  # Drawing Room
-		["box", 1420, 575],         # Billiard Room
-	]
-	for d in defs:
-		var kind: String = d[0]
-		var pos: Vector3 = Vector3(d[1], 0.0, d[2]) * Tuning.S
-		var o: Possessable = null
-		match kind:
-			"box":
-				o = ObjBox.new()
-				o.setup(self, pos)
-			"shelf":
-				o = ObjBookshelf.new()
-				o.setup(self, pos)
-			"clock":
-				var c := ObjClock.new()
-				c.setup(self, pos)
-				_clocks.append(c)
-				o = c
+	for d in map.objects:
+		var o := make_object(d[0])
 		o.yaw = deg_to_rad(d[3]) if d.size() > 3 else 0.0
-		o.net_index = objects.size()
-		_by_net_index[o.net_index] = o
-		objects.append(o)
-		add_child(o)
-
-	# Doors sit in four of the doorways cut above -- the ones whose loss hurts.
-	# Each fills its own opening exactly, so `span` matches the gap in the wall.
-	var doors := [
-		[442, 165, true, 90.0],     # Library <-> Dining, cuts the north loop
-		[645, 372, false, 90.0],    # Dining off the Gallery
-		[1042, 605, true, 90.0],    # Hall <-> Drawing, cuts the south-east loop
-		[572, 800, true, 80.0],     # the Scullery service door
-	]
-	for d in doors:
+		o.extra = d[4] if d.size() > 4 else ""
+		o.setup(self, Vector3(d[1], 0.0, d[2]) * Tuning.S)
+		if o is ObjClock:
+			_clocks.append(o)
+		_enlist(o)
+	for d in map.doors:
 		var dr := ObjDoor.new()
 		dr.setup_door(self, Vector3(d[0], 0.0, d[1]) * Tuning.S, d[2], d[3])
-		dr.net_index = objects.size()
-		_by_net_index[dr.net_index] = dr
-		objects.append(dr)
-		add_child(dr)
+		_enlist(dr)
+
+func _enlist(o: Possessable) -> void:
+	o.net_index = objects.size()
+	_by_net_index[o.net_index] = o
+	objects.append(o)
+	add_child(o)
+
+# ---------------------------------------------------------------------------
+# What moving furniture needs to know about the house
+# ---------------------------------------------------------------------------
+
+## Slide a circle of radius `r` back out of anything solid it has got into.
+func push_out(p: Vector3, r: float) -> Vector3:
+	var q := Vector2(p.x, p.z) / Tuning.S
+	var rad := r / Tuning.S
+	var blocks: Array = solid_rects.duplicate()
+	for o in objects:
+		if is_instance_valid(o) and o is ObjDoor and not (o as ObjDoor).open:
+			blocks.append((o as ObjDoor).leaf_rect())
+	for pass_ in 2:
+		for b in blocks:
+			var near := q.clamp(b.position, b.end)
+			var gap := q - near
+			if near != q:
+				if gap.length() < rad:
+					q = near + gap.normalized() * rad
+			else:
+				# Right inside it: out through the nearest side.
+				var out := [q.x - b.position.x, b.end.x - q.x, q.y - b.position.y, b.end.y - q.y]
+				match out.find(out.min()):
+					0: q.x = b.position.x - rad
+					1: q.x = b.end.x + rad
+					2: q.y = b.position.y - rad
+					3: q.y = b.end.y + rad
+	return Vector3(q.x, 0.0, q.y) * Tuning.S
+
+## Nothing solid between two spots at chest height. Glass, flame and shockwaves
+## do not go through walls.
+func open_between(a: Vector3, b: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(flat(a) + Vector3.UP, flat(b) + Vector3.UP, 2)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+## Seconds before a mirror or painting will take the body again, so it is not
+## bounced straight back.
+var warp_cd := 0.0
+
+func warp_body(to: Vector3) -> void:
+	warp_cd = 1.6
+	host_body.global_position = nav.nearest_open(flat(to))
+	host_body.velocity = Vector3.ZERO
+
+## The Lamp's doing: how long the body can barely see for.
+var dim_left := 0.0
 
 ## Set before the node enters the tree to override device detection (used by
 ## the headless self-test to stand up a 4-player match without gamepads).
 var forced_devices: Array[int] = []
 
-## One ghost per corner wing, so nobody starts on top of anyone else.
-const SPAWNS := [
-	Vector3(200, 0, 200),       # Library
-	Vector3(1400, 0, 200),      # Conservatory
-	Vector3(200, 0, 800),       # Kitchen
-	Vector3(1480, 0, 820),      # Billiard Room
-	Vector3(760, 0, 120),       # Dining Room
-	Vector3(1050, 0, 200),      # Study
-	Vector3(900, 0, 640),       # Entrance Hall
-	Vector3(1200, 0, 800),      # Drawing Room
-]
+## One ghost per corner of the house, so nobody starts on top of anyone else.
+func _spawn(i: int) -> Vector3:
+	var v: Vector2 = map.spawns[i % map.spawns.size()]
+	return Vector3(v.x, 0.0, v.y) * Tuning.S
 
 func _build_players() -> void:
 	if Net.is_online:
@@ -978,7 +898,7 @@ func _build_players() -> void:
 	for i in devices.size():
 		var p := Player.new()
 		p.setup(self, i, PlayerInput.new(devices[i]))
-		p.position = (SPAWNS[i % SPAWNS.size()] as Vector3) * Tuning.S
+		p.position = _spawn(i)
 		players.append(p)
 		add_child(p)
 
@@ -1002,7 +922,7 @@ func _build_bot_match() -> void:
 			p.nick = names[i - humans]
 			p.body_role_id = Roles.body_roles().pick_random().id
 			p.ghost_role_id = Roles.ghost_roles().pick_random().id
-		p.position = (SPAWNS[i % SPAWNS.size()] as Vector3) * Tuning.S
+		p.position = _spawn(i)
 		players.append(p)
 		add_child(p)
 
@@ -1021,16 +941,14 @@ func _build_online_players() -> void:
 		p.peer_id = id
 		p.body_role_id = Net.players[id].get("body_role", "")
 		p.ghost_role_id = Net.players[id].get("ghost_role", "")
-		p.position = (SPAWNS[i % SPAWNS.size()] as Vector3) * Tuning.S
+		p.position = _spawn(i)
 		players.append(p)
 		add_child(p)
 
 func _build_body() -> void:
 	host_body = HostBody.new()
 	host_body.setup(self)
-	# In the Entrance Hall, as though it had just walked in: clear of the stair
-	# and the centre table, and outside the hall clock's aura.
-	host_body.position = Vector3(820.0, 0.0, 575.0) * Tuning.S
+	host_body.position = Vector3(map.body.x, 0.0, map.body.y) * Tuning.S
 	add_child(host_body)
 
 func _build_camera() -> void:
@@ -1073,9 +991,9 @@ const FRAGMENT_PICKUP := 0.9        # metres
 const FRAGMENT_INSET := 45.0        # design units in from a room's corner
 
 func _place_fragments() -> void:
-	fragment_target = clampi(fragments_each(), 1, ROOMS.size())
+	fragment_target = clampi(fragments_each(), 1, rooms.size())
 	for p in players:
-		var pool := ROOMS.duplicate()
+		var pool := rooms.duplicate()
 		pool.shuffle()
 		var spots: Array = []
 		for i in mini(fragment_target, pool.size()):
@@ -1123,7 +1041,7 @@ func fragments_for_local() -> Array:
 	return fragments.get(me.index, []) if me == current_body_player else _body_fragments
 
 func _build_front_door() -> void:
-	front_door = Vector3(640.0, 0.0, 862.0) * Tuning.S
+	front_door = flat(manor.on_wall(map.front[0], map.front[1], map.front[2]) * Vector3(0, 0, 0.35))
 
 ## Markers for the fragments this screen is allowed to see. Rebuilt each frame
 ## rather than tracked, because online the set arrives in snapshots.

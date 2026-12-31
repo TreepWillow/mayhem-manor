@@ -16,6 +16,9 @@ var _windup := 0.0
 var _pending_aim := Vector3.RIGHT
 var books := Tuning.SHELF_MAGAZINE
 var fallen := false
+## What a Dresser changes about it.
+var ammo_name := "books"
+var ammo_kind := Book.BOOK
 var _break_hits := 0
 var _blocker: StaticBody3D = null
 
@@ -92,6 +95,9 @@ func _build_visual() -> void:
 	_solid = _static_box(Vector3(w, 2.0, d), 1.0)
 	add_child(_solid)
 
+func verbs() -> Array:
+	return ["Throw a book", "Topple"]
+
 func can_possess() -> bool:
 	return occupant == null and not fallen
 
@@ -144,7 +150,7 @@ func _process(delta: float) -> void:
 	if fallen:
 		update_common("fallen -- %d shoves" % (Tuning.SHELF_BREAK_HITS - _break_hits))
 	elif occupant_known():
-		update_common("%d books%s" % [books, "" if _cd <= 0.0 else "  ..."], charge)
+		update_common("%d %s%s" % [books, ammo_name, "" if _cd <= 0.0 else "  ..."], charge)
 	else:
 		update_common("", charge)
 
@@ -182,7 +188,7 @@ func _throw() -> void:
 	_cd = Tuning.SHELF_CD
 	var book := Book.new()
 	book.setup(world, global_position + _pending_aim * (radius + 0.25),
-		_pending_aim, occupant)
+		_pending_aim, occupant, ammo_kind)
 	world.add_child(book)
 	world.register_book(book)
 

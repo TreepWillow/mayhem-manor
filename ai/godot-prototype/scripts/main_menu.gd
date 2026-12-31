@@ -215,10 +215,28 @@ func _open_solo() -> void:
 	col.add_child(_field("Temper", skill))
 
 	var frag := OptionButton.new()
-	for n in range(1, World.ROOMS.size() + 1):
-		frag.add_item("%d" % n, n)
-	frag.select(Match.fragments - 1)
+	# One memory to a room, so how many there can be depends on the house.
+	var fill := func():
+		frag.clear()
+		for n in range(1, Maps.room_count(Match.map) + 1):
+			frag.add_item("%d" % n, n)
+		Match.fragments = mini(Match.fragments, Maps.room_count(Match.map))
+		frag.select(Match.fragments - 1)
+	fill.call()
 	frag.item_selected.connect(func(i: int): Match.fragments = i + 1)
+
+	var where := OptionButton.new()
+	var about := Ui.note("")
+	for id in Maps.ORDER:
+		where.add_item(Maps.get_map(id).name)
+	where.select(Maps.ORDER.find(Match.map))
+	about.text = Maps.get_map(Match.map).blurb
+	where.item_selected.connect(func(i: int):
+		Match.map = Maps.ORDER[i]
+		about.text = Maps.get_map(Match.map).blurb
+		fill.call())
+	col.add_child(_field("House", where))
+	col.add_child(about)
 	var frag_row := _field("Memories each", frag)
 	frag_row.visible = Match.mode == "fragments"
 

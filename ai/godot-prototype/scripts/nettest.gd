@@ -58,6 +58,7 @@ func _host() -> void:
 	# Hand the body to the client, so the client is the one kept in the dark.
 	Net.set_my_roles("cleric", "banshee")
 	Net.set_config("mode", "fragments")
+	Net.set_config("map", "nursery")
 	Net.set_config("fragments", 3)
 	Net.set_config("first_body", Net.ordered_ids()[1])
 	await _wait(0.5)
@@ -90,7 +91,19 @@ func _host() -> void:
 	await _wait(1.5)
 	var moved = world.host_body.global_position.distance_to(start_pos)
 	check(moved > 0.5, "input from the client moved the body on the host (%.2f m)" % moved)
-	await _wait(2.0)
+
+	# Furniture with legs, furniture that uses itself up, and lights going out.
+	me.release_object()
+	var doll = _first(ObjDoll)
+	doll.on_possessed(me)
+	me.possessed = doll
+	me.state = Player.State.POSSESSING
+	doll.primary(Vector3.RIGHT)
+	for i in 30:
+		doll.steer(Vector3(0, 0, 1), 1.0 / 60.0)
+	_first(ObjCandle).destroy()
+	world.dim_left = 5.0
+	await _wait(4.0)
 
 func _client() -> void:
 	await _wait(0.5)
@@ -135,4 +148,17 @@ func _client() -> void:
 
 	check(world.fragments.keys() == [me.index], "only this peer's own fragment set arrived")
 	check(world.fragments[me.index].size() == 3, "and it holds the configured 3")
-	await _wait(3.0)
+
+	check(world.map_id() == "nursery" and world.rooms.size() == Maps.room_count("nursery"), "it built the house the host chose")
+	var doll = _first(ObjDoll)
+	var was = doll.position
+	await _wait(4.0)
+	check(doll.position.distance_to(was) > 1.0, "a doll walked by the host moved here too (%.1f m)" % doll.position.distance_to(was))
+	check(_first(ObjCandle) == null, "a candle that melted there is gone here")
+	check(world.dim_left > 0.0, "and a snuffed lamp blinds the body here")
+
+func _first(script: Script):
+	for o in world.objects:
+		if is_instance_valid(o) and is_instance_of(o, script):
+			return o
+	return null

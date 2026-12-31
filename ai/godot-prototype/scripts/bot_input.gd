@@ -186,7 +186,7 @@ func _usefulness(o: Possessable, at: Vector3) -> float:
 		return 0.6 if d < Tuning.CLOCK_AURA_RADIUS * 0.9 else 0.0
 	if o is ObjDoor:
 		return 0.3 if d < 3.0 else 0.0
-	return 0.0
+	return o.usefulness(at)
 
 func _clear_shot(o: Possessable, at: Vector3) -> bool:
 	var a := World.flat(o.global_position)
@@ -209,9 +209,9 @@ func _haunt(delta: float) -> void:
 	var in_play := false
 
 	if o is ObjBox:
-		in_play = d <= Tuning.BOX_LUNGE_DIST + Tuning.BOX_HIT_RADIUS * 0.6
+		in_play = d <= (o as ObjBox).reach + Tuning.BOX_HIT_RADIUS * 0.6
 		if in_play and o.is_ready() and _hold_fire <= 0.0:
-			_shoot(o, Tuning.BOX_WINDUP + Tuning.BOX_LUNGE_TIME * d / Tuning.BOX_LUNGE_DIST)
+			_shoot(o, (o as ObjBox).windup + Tuning.BOX_LUNGE_TIME * d / (o as ObjBox).reach)
 	elif o is ObjBookshelf:
 		var shelf := o as ObjBookshelf
 		in_play = d < 11.0 and shelf.books > 0 and _clear_shot(o, hb.global_position)
@@ -237,6 +237,8 @@ func _haunt(delta: float) -> void:
 			elif not door.locked:
 				_want[A_SECONDARY] = true
 			_hold_fire = 0.6
+	else:
+		in_play = o.bot_act(self)
 
 	# Stay put while the body is coming this way; otherwise go and find it.
 	if in_play:
@@ -253,15 +255,26 @@ func _haunt(delta: float) -> void:
 			_left_for = 4.0
 		_useless = _patience * 0.5
 
-## Aim where the body will be when it lands, give or take this bot's nerves.
+# What the furniture itself calls, in Possessable.bot_act().
+
+func may_fire(o: Possessable) -> bool:
+	return o.is_ready() and _hold_fire <= 0.0
+
+func press(action: int) -> void:
+	_want[action] = true
+
 func _shoot(o: Possessable, flight: float) -> void:
+	aim_at(o, flight)
+	press(A_PRIMARY)
+	_rest()
+
+## Aim where the body will be when it lands, give or take this bot's nerves.
+func aim_at(o: Possessable, flight: float) -> void:
 	var at := world.host_body.global_position + _body_velocity() * flight * float(skill.lead)
 	var to := World.flat(at - o.global_position)
 	if to.length_squared() < 0.001:
 		to = Vector3.RIGHT
 	_aim = to.normalized().rotated(Vector3.UP, randfn(0.0, skill.aim))
-	_want[A_PRIMARY] = true
-	_rest()
 
 func _rest() -> void:
 	_hold_fire = randf_range(skill.wait.x, skill.wait.y)
@@ -303,13 +316,17 @@ func _body(delta: float) -> void:
 	if _step < _path.size():
 		_move = World.flat(_path[_step] - here).normalized()
 
+## How far this bot can see as the body: not far, once a Lamp has gone out.
+func _sight() -> float:
+	return float(skill.sight) * (0.3 if world.dim_left > 0.0 else 1.0)
+
 ## What a body can actually see from here.
 func _threats(here: Vector3) -> Array:
 	var out: Array = []
 	for o in world.objects:
 		if not is_instance_valid(o) or o.occupant == null:
 			continue
-		if World.flat_dist(here, o.global_position) > skill.sight:
+		if World.flat_dist(here, o.global_position) > _sight():
 			continue
 		var r := 4.5
 		if o is ObjClock: r = Tuning.CLOCK_AURA_RADIUS
@@ -317,7 +334,7 @@ func _threats(here: Vector3) -> Array:
 		elif o is ObjDoor: r = 1.0
 		out.append({"pos": o.global_position, "radius": r, "cost": 5.0})
 	for d in world.recent_dust():
-		if World.flat_dist(here, d) <= skill.sight:
+		if World.flat_dist(here, d) <= _sight():
 			out.append({"pos": d, "radius": 1.2, "cost": 2.0})
 	return out
 
@@ -389,7 +406,7 @@ func _watch_for_attacks(delta: float) -> void:
 		if _seen.has(a.key):
 			continue
 		_seen[a.key] = true
-		if randf() > skill.dodge:
+		if randf() > skill.dodge * (0.5 if world.dim_left > 0.0 else 1.0):
 			continue
 		_dodge_in = maxf(skill.react, float(a.eta) - Tuning.DODGE_IFRAMES * 0.5)
 		# Roll across the attack, towards whichever side is open.

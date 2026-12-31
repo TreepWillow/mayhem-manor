@@ -53,6 +53,18 @@ static func burst(parent: Node, at: Vector3, col: Color, count := 24, speed := 3
 	p.emitting = true
 	p.finished.connect(p.queue_free)
 
+## A cone of particles: glass, flame. `half` is degrees either side of `dir`.
+static func spray(parent: Node, at: Vector3, dir: Vector3, col: Color, count: int, speed: float,
+		half: float, size: float, life: float) -> void:
+	if _off(parent):
+		return
+	burst(parent, at, col, count, speed, size, life, -2.0)
+	var p := parent.get_child(parent.get_child_count() - 1) as GPUParticles3D
+	var m := p.process_material as ParticleProcessMaterial
+	m.direction = dir
+	m.spread = half
+	m.initial_velocity_min = speed * 0.5
+
 ## A ring of light running out across the floor.
 static func ring(parent: Node, at: Vector3, col: Color, reach := 3.0, time := 0.5) -> void:
 	if _off(parent):

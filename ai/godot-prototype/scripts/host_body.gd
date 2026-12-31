@@ -205,6 +205,11 @@ func _process(delta: float) -> void:
 	else:
 		_shown = _shown.lerp(global_position, 1.0 - exp(-16.0 * delta))
 	var step := World.flat(_shown - was)
+	if step.length() > 2.5 and was != Vector3.ZERO:        # through a mirror or a painting
+		for at in [was, _shown]:
+			Sfx.at("warp", at, 0.0, 0.0)
+			Fx.ring(world, at, Color(0.75, 0.5, 1.0), 2.4, 0.5)
+			Fx.burst(world, at + Vector3(0, 1.0, 0), Color(0.75, 0.5, 1.0), 40, 5.0, 0.18, 0.8, 1.0)
 	if delta > 0.0 and step.length() < 3.0:
 		_speed = lerpf(_speed, step.length() / delta, 1.0 - exp(-14.0 * delta))
 	if step.length() > 0.004:

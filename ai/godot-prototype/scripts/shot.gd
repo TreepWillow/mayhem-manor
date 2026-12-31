@@ -7,6 +7,7 @@ extends Node
 ## SHOT_SCENE   scene to load                  (default: the match)
 ## SHOT_AT      seconds before the capture, comma-separated for several
 ## SHOT_BOTS    play solo against this many bots (default: a shared screen)
+## SHOT_MAP     "manor", "nursery" or "cellars"
 ## SHOT_STAGE   "body", "ghost" or "trunk": what you are when the match opens
 
 func _ready() -> void:
@@ -21,6 +22,8 @@ func _ready() -> void:
 		if not OS.get_environment(v[0]).is_empty():
 			Sfx.set(v[1], float(OS.get_environment(v[0])))
 	Sfx.apply_volumes()
+	if not OS.get_environment("SHOT_MAP").is_empty():
+		Match.map = OS.get_environment("SHOT_MAP")
 	if not OS.get_environment("SHOT_SEED").is_empty():
 		seed(int(OS.get_environment("SHOT_SEED")))
 	add_child(load(path).instantiate())
@@ -49,6 +52,41 @@ func _ready() -> void:
 	print("shots: %d  fps: %d" % [n, Engine.get_frames_per_second()])
 	get_tree().quit()
 
+## SHOT_STAGE "use doll", "use painting 2": you are in that thing with the body
+## in front of it, and press its first (or second) button half a second in.
+## "face doll" is the same seen by the body.
+func _use(world: World, what: String, as_body := false) -> void:
+	var kind := what.get_slice(" ", 0)
+	var script: Script = World.make_object(kind).get_script()
+	var me := world.players[1 if as_body else 0]
+	if world.current_body_player == me:
+		me.leave_body(Vector3.RIGHT)
+		me._launch_time = 0.0
+		world._give_body_to(world.players[0 if as_body else 1])
+	for p in world.players:
+		if p != world.players[0]:
+			p.input = PlayerInput.new(PlayerInput.Device.NETWORK)
+	var o: Possessable = world.objects.filter(func(q): return q.get_script() == script)[0]
+	var out := Vector3(sin(o.yaw), 0, cos(o.yaw))
+	world.host_body.global_position = world.nav.nearest_open(o.global_position + out * 2.6)
+	me.global_position = o.global_position
+	o.on_possessed(me)
+	me.possessed = o
+	me.state = Player.State.POSSESSING
+	var aim := World.flat(world.host_body.global_position - o.global_position).normalized()
+	me.input.look_yaw = atan2(-aim.x, -aim.z)
+	world.camera._process(0.0)          # it picks its own first heading; have that over with
+	world.camera.yaw = atan2(aim.x, aim.z) if as_body else atan2(-aim.x, -aim.z)
+	if as_body and kind == "doll":
+		world.host_body.global_position = world.nav.nearest_open(o.global_position + aim * 5.0)
+	await get_tree().create_timer(0.5).timeout
+	if what.ends_with(" 2"):
+		if o is ObjCandle:
+			o.primary(aim)
+		o.secondary(aim)
+	else:
+		o.primary(aim)
+
 ## SHOT_CAM "x,z,yaw,pitch,height;..." in design units and degrees: a free
 ## camera, one picture per entry, all from the same running match.
 func _cameras(w: World, out: String) -> void:
@@ -56,6 +94,8 @@ func _cameras(w: World, out: String) -> void:
 	cam.fov = 65.0
 	add_child(cam)
 	cam.make_current()
+	w.camera.set_process(false)          # or walls fade round a player this camera is not following
+	RenderingServer.global_shader_parameter_set("cut_focus", Vector4.ZERO)
 	var n := 0
 	for spec in OS.get_environment("SHOT_CAM").split(";", false):
 		var v := spec.split_floats(",")
@@ -75,6 +115,12 @@ func _stage(w: Node, what: String) -> void:
 	var world := w as World
 	var me := world.players[0]
 	var other := world.players[1]
+	if what.begins_with("face "):
+		await _use(world, what.trim_prefix("face "), true)
+		return
+	if what.begins_with("use "):
+		await _use(world, what.trim_prefix("use "))
+		return
 	if what == "body":
 		if world.current_body_player != me:
 			world.current_body_player.leave_body(Vector3.RIGHT)

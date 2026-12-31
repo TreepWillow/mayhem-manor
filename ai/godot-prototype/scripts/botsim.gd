@@ -5,7 +5,8 @@ extends Node
 ##
 ##   godot --headless --fixed-fps 60 --path . scenes/botsim.tscn
 ##
-## SIM_MATCHES (6), SIM_BOTS (4), SIM_SKILL (0-2, 1), SIM_MODE (koth|fragments)
+## SIM_MATCHES (6), SIM_BOTS (4), SIM_SKILL (0-2, 1), SIM_MODE (koth|fragments),
+## SIM_MAP (manor|nursery|cellars)
 ##
 ## Exits non-zero if a match cannot be finished, so it doubles as a soak test.
 
@@ -21,6 +22,7 @@ func _ready() -> void:
 	Match.bots = int(_env("SIM_BOTS", "4"))
 	Match.difficulty = int(_env("SIM_SKILL", "1"))
 	Match.mode = _env("SIM_MODE", "koth")
+	Match.map = _env("SIM_MAP", "manor")
 	var matches := int(_env("SIM_MATCHES", "6"))
 	var stuck := 0
 	var lengths: Array = []
@@ -52,13 +54,13 @@ func _ready() -> void:
 		_was_ready.clear()
 		await get_tree().process_frame
 	holds.sort()
-	print("bots %d  skill %s  mode %s" % [Match.bots, Match.DIFFICULTY[Match.difficulty], Match.mode])
+	print("%s  bots %d  skill %s  mode %s" % [Match.map, Match.bots, Match.DIFFICULTY[Match.difficulty], Match.mode])
 	print("match length   mean %.0fs" % _mean(lengths))
 	if not holds.is_empty():
 		print("possession     mean %.1fs  median %.1fs  shortest %.1fs  longest %.1fs" % [
 			_mean(holds), holds[holds.size() / 2], holds[0], holds[-1]])
 	print("hits %d  blocked %d (%.0f%%)  rooms the body visited %d/%d" % [hits, blocks,
-		100.0 * blocks / maxf(hits + blocks, 1), rooms.size(), World.ROOMS.size()])
+		100.0 * blocks / maxf(hits + blocks, 1), rooms.size(), Maps.room_count(Match.map)])
 	var total := 0.0
 	for k in _time:
 		total += _time[k]
@@ -90,6 +92,8 @@ func _sample(w: World) -> void:
 		if not key.is_empty():
 			_time[key] = _time.get(key, 0.0) + 1.0
 	for o in w.objects:
+		if o is ObjMirror:
+			continue
 		var ready_now: bool = is_instance_valid(o) and o.is_ready()
 		if _was_ready.get(o, true) and not ready_now:
 			_shots[o.display_name] = _shots.get(o.display_name, 0) + 1

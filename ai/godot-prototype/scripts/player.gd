@@ -195,6 +195,11 @@ func _tick_possessing(delta: float) -> void:
 		possessed.primary(aim)
 	if input.just_pressed(PlayerInput.A_SECONDARY):
 		possessed.secondary(aim)
+	if possessed != null and is_instance_valid(possessed):      # some abilities are the last thing it does
+		possessed.steer(input.move_vector(), delta)
+		global_position = World.flat(possessed.global_position)
+	else:
+		return
 
 	# "Cannot leave during an active attack."
 	if input.just_pressed(PlayerInput.A_CONFIRM) and possessed.can_release():

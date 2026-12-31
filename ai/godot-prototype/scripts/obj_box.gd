@@ -12,6 +12,11 @@ enum S { IDLE, WINDUP, LUNGE, RETURN }
 
 const LEATHER := [Color(0.42, 0.22, 0.12), Color(0.22, 0.27, 0.20), Color(0.34, 0.12, 0.12), Color(0.24, 0.20, 0.30)]
 
+## What a Chair changes about it.
+var reach := Tuning.BOX_LUNGE_DIST
+var windup := Tuning.BOX_WINDUP
+var bite := Tuning.BOX_DAMAGE
+
 var _state: S = S.IDLE
 var _cd := 0.0
 var _t := 0.0
@@ -91,6 +96,9 @@ func _build_visual() -> void:
 	_skin.append(l.node(_lid))
 	_add_eyes(_lid, Vector3(0, 0.205, d - 0.10), 0.20, 0.10)
 
+func verbs() -> Array:
+	return ["Lunge", "--"]
+
 func can_release() -> bool:
 	return _state == S.IDLE
 
@@ -102,18 +110,18 @@ func incoming_attack() -> Dictionary:
 		return {}
 	var to := World.flat(body().global_position - _home)
 	var along := to.dot(_dir)
-	if along < 0.0 or along > Tuning.BOX_LUNGE_DIST + Tuning.BOX_HIT_RADIUS \
+	if along < 0.0 or along > reach + Tuning.BOX_HIT_RADIUS \
 			or (to - _dir * along).length() > Tuning.BOX_HIT_RADIUS * 1.4:
 		return {}
 	return {"key": "%d/%d" % [net_index, _swing], "dir": _dir,
-		"eta": _t + Tuning.BOX_LUNGE_TIME * along / Tuning.BOX_LUNGE_DIST}
+		"eta": _t + Tuning.BOX_LUNGE_TIME * along / reach}
 
 func primary(aim: Vector3) -> void:
 	if _state != S.IDLE or _cd > 0.0:
 		return
 	_dir = World.flat(aim).normalized()
 	_state = S.WINDUP
-	_t = Tuning.BOX_WINDUP
+	_t = windup
 	_swing += 1
 	_hit_this_swing = false
 
@@ -138,19 +146,19 @@ func _process(delta: float) -> void:
 		S.WINDUP:
 			_t -= d
 			# Pull back slightly, opposite the lunge -- a readable tell.
-			var k: float = 1.0 - _t / Tuning.BOX_WINDUP
+			var k: float = 1.0 - _t / windup
 			position = _home - _dir * (6.0 * Tuning.S * k)
 			_tip(-0.35 * k)
 		S.LUNGE:
 			_t -= d
 			var p: float = 1.0 - maxf(_t, 0.0) / Tuning.BOX_LUNGE_TIME
-			position = _home + _dir * (Tuning.BOX_LUNGE_DIST * p)
+			position = _home + _dir * (reach * p)
 			_tip(0.3)
 			_check_impact()
 		S.RETURN:
 			_t -= d
 			var p2: float = clampf(_t / Tuning.BOX_RETURN_TIME, 0.0, 1.0)
-			position = _home + _dir * (Tuning.BOX_LUNGE_DIST * p2)
+			position = _home + _dir * (reach * p2)
 			_tip(0.3 * p2)
 		S.IDLE:
 			_tip(0.0)
@@ -171,10 +179,10 @@ func _process(delta: float) -> void:
 				_cd = Tuning.BOX_CD
 
 	_animate(delta)
-	var extra := ""
+	var note := ""
 	if occupant_known():
-		extra = "ready in %.1f" % _cd if _cd > 0.0 else "READY"
-	update_common(extra, 1.0 - _t / Tuning.BOX_WINDUP if _state == S.WINDUP else 0.0)
+		note = "ready in %.1f" % _cd if _cd > 0.0 else "READY"
+	update_common(note, 1.0 - _t / windup if _state == S.WINDUP else 0.0)
 
 ## Rotate about the axis across the lunge, so the box leans back then forward.
 ##
@@ -197,7 +205,7 @@ func _check_impact() -> void:
 		return
 	if dist_to_body() <= Tuning.BOX_HIT_RADIUS:
 		_hit_this_swing = true
-		hit_body(Tuning.BOX_DAMAGE)
+		hit_body(bite)
 
 ## The lid is the telegraph: it lifts through the wind-up, showing teeth, and
 ## bites shut at the end of the lunge.
@@ -216,7 +224,7 @@ func _animate(delta: float) -> void:
 		_seen_state = _state
 	var gape := 0.0
 	match _state:
-		S.WINDUP: gape = 0.95 * (1.0 - _t / Tuning.BOX_WINDUP)
+		S.WINDUP: gape = 0.95 * (1.0 - _t / windup)
 		S.LUNGE: gape = 1.05
 		S.IDLE:
 			if is_haunted():
@@ -224,6 +232,10 @@ func _animate(delta: float) -> void:
 	_gape = move_toward(_gape, gape, delta * (16.0 if _state != S.IDLE else 1.5))
 	_lid.rotation.x = -_gape
 
+	_turn_to_aim(delta)
+	_model.position = _tremble(0.02 if _state == S.WINDUP else (0.004 if is_haunted() else 0.0))
+
+func _turn_to_aim(delta: float) -> void:
 	var face := yaw
 	if _state != S.IDLE:
 		face = atan2(_dir.x, _dir.z)
@@ -232,4 +244,3 @@ func _animate(delta: float) -> void:
 		var aim := occupant.input.aim_dir(_home, world.camera)
 		face = atan2(aim.x, aim.z)
 	_model.rotation.y = lerp_angle(_model.rotation.y, face, 1.0 - exp(-(30.0 if _state != S.IDLE else 9.0) * delta))
-	_model.position = _tremble(0.02 if _state == S.WINDUP else (0.004 if is_haunted() else 0.0))

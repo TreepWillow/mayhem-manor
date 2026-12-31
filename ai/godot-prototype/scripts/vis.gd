@@ -14,10 +14,10 @@ static func mat(col: Color, unshaded := false) -> StandardMaterial3D:
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
 
-static func box(size: Vector3, col: Color) -> MeshInstance3D:
+static func box(size: Vector3, col: Color, unshaded := false) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	mesh.size = size
-	return _wrap(mesh, col, false)
+	return _wrap(mesh, col, unshaded)
 
 static func sphere(radius: float, col: Color, unshaded := false) -> MeshInstance3D:
 	var mesh := SphereMesh.new()

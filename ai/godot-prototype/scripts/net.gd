@@ -26,6 +26,7 @@ signal left(reason: String)
 var players := {}
 var config := {
 	"mode": "koth",              # "koth" | "fragments"
+	"map": "manor",              # one of Maps.ORDER
 	"first_body": 0,             # peer id, or 0 for random
 	"fragments": 3,
 	"seed": 0,

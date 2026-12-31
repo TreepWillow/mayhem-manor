@@ -111,11 +111,11 @@ function save(name, chans, peak = 0.89, q = 5) {
   rmSync(tmp);
 }
 // One-shot: fade the last few ms, soft-clip for punch.
-function sfx(name, y, drive = 1.2, q = 5) {
+function sfx(name, y, drive = 1.2, q = 5, peak = 0.89) {
   let m = 0; for (const v of y) m = Math.max(m, Math.abs(v));
   const f = Math.min(y.length, SR * 0.02);
   for (let i = 0; i < y.length; i++) y[i] = Math.tanh(y[i] / m * drive) * Math.min(1, (y.length - i) / f);
-  save(name, [y], 0.89, q);
+  save(name, [y], peak, q);
 }
 
 // --- instruments: each returns a mono buffer --------------------------------
@@ -244,6 +244,9 @@ function menu() {
   return s.done(0.86, 1.2);
 }
 
+// A struck string: partials a little sharp of true, as real ones are.
+const piano = (f, s) => mix(modal(s, f, [1, 2, 3, 4, 5, 6, 7, 8].map(n => [n * Math.sqrt(1 + 0.0004 * n * n), 0.9 / n ** 1.15, s * 0.42 / n ** 0.55]), 0.003), env(svf(noise(0.04), 'lp', 1400), ad(0.0008, 0.008)), 0, 0.5);
+
 // --- the catalogue -----------------------------------------------------------
 const S = {
   music_game: () => save('music_game', glue(game(false), 1.7), 0.60, 6),
@@ -283,6 +286,25 @@ const S = {
   door_close() { const y = buf(0.7); mix(y, whoosh(0.16, 200, 900, 1), 0, 0.5); mix(y, thud(72, 0.09), 0.1, 1.3); mix(y, woodKnock(150), 0.1, 1.1); mix(y, modal(0.15, 1300, [[1, 0.5, 0.025], [1.55, 0.4, 0.02]]), 0.14, 0.7); sfx('door_close', y, 1.6); },
   door_lock() { const y = buf(1.0); [0, 0.11].forEach((t, k) => { mix(y, modal(0.3, 980 + k * 420, [[1, 0.9, 0.05], [1.47, 0.6, 0.04], [2.3, 0.4, 0.02]]), t, 1); mix(y, woodKnock(200), t, 0.6); }); mix(y, glide(0.8, t => 220 - 60 * t, bell(0.8), [1, 0, 0.4, 0, 0.2]), 0.12, 0.3); sfx('door_lock', y, 1.4); },
   fragment() { const y = buf(2.2); ['D5', 'F5', 'A5', 'C#6', 'D6'].forEach((n, k) => mix(y, I.box(hz(n)), k * 0.075, 0.6)); mix(y, env(svf(noise(0.9), 'hp', 7000), bell(0.9)), 0.1, 0.12); sfx('fragment', y); },
+  // --- the rest of the furniture ---
+  chair_scrape() { const y = buf(0.4); mix(y, env(creak(0.34, u => 90 + 150 * u, 640), bell(0.34, 0.5)), 0, 1.1); mix(y, woodKnock(300), 0.0, 0.5); mix(y, woodKnock(360), 0.24, 0.5); sfx('chair_scrape', y); },
+  barrel_roll() { const y = buf(0.42); mix(y, env(svf(noise(0.42), 'lp', 260), bell(0.42, 0.7)), 0, 1.6); [0.02, 0.15, 0.28].forEach(t => { mix(y, woodKnock(rr(120, 165)), t, 0.6); mix(y, thud(62, 0.04), t, 0.5); }); sfx('barrel_roll', y, 1.4); },
+  rug_whip() { const y = buf(0.75); mix(y, whoosh(0.4, 180, 1600, 0.9), 0, 1.4); for (let k = 0; k < 10; k++) mix(y, env(svf(noise(0.05), 'lp', 900), ad(0.002, 0.012)), 0.03 + k * 0.034, 0.7); mix(y, env(svf(noise(0.08), 'bp', 1500, 0.7), ad(0.0008, 0.015)), 0.38, 1.6); mix(y, thud(80, 0.07), 0.38, 1); sfx('rug_whip', y, 1.5); },
+  dish_float() { const y = buf(2.0); for (let k = 0; k < 26; k++) mix(y, modal(0.35, rr(1700, 4200), [[1, 0.6, 0.06], [1.52, 0.4, 0.04], [2.3, 0.25, 0.02]]), 0.02 + 1.85 * Math.sqrt(k / 26), 0.15 + 0.5 * k / 26); mix(y, glide(1.95, t => 260 + 170 * t + 9 * Math.sin(TAU * 7 * t), t => 0.45 * t / 1.95 * Math.min(1, (1.95 - t) / 0.03), [1, 0.3, 0.1]), 0, 0.5); sfx('dish_float', y); },
+  dish_smash() { const y = buf(0.7); mix(y, env(svf(noise(0.08), 'hp', 2500), ad(0.0005, 0.012)), 0, 1.2); for (let k = 0; k < 16; k++) mix(y, modal(0.25, rr(2200, 6500), [[1, 0.8, 0.03], [1.43, 0.5, 0.02]]), 0.45 * rnd() ** 2, rr(0.15, 0.7)); mix(y, woodKnock(420, 0.2), 0, 0.4); sfx('dish_smash', y, 1.4); },
+  glass_creak() { const y = buf(0.6); for (let k = 0; k < 14; k++) mix(y, modal(0.1, rr(2600, 5200), [[1, 0.6, 0.012], [1.6, 0.4, 0.008]]), 0.56 * Math.sqrt(k / 14), 0.25 + 0.05 * k); mix(y, glide(0.58, t => 1500 + 1500 * t * t, t => 0.3 * t / 0.58 * Math.min(1, (0.58 - t) / 0.02), [1, 0, 0.3]), 0, 0.5); sfx('glass_creak', y); },
+  glass_break() { const y = buf(1.8); mix(y, env(svf(noise(0.5), 'hp', 1800), ad(0.0008, 0.07)), 0, 1.6); mix(y, thud(90, 0.06), 0, 0.8); for (let k = 0; k < 60; k++) mix(y, modal(0.4, rr(1800, 7800), [[1, 0.7, 0.05], [1.38, 0.5, 0.035], [2.1, 0.3, 0.02]]), 1.35 * rnd() ** 2, rr(0.08, 0.5)); sfx('glass_break', y, 1.7, 5, 0.8); },
+  doll_giggle() { const y = buf(1.1); [0, 0.13, 0.25, 0.36, 0.50].forEach((t, k) => { const f = [980, 1120, 1040, 900, 760][k]; const v = glide(0.12, u => f * (1.12 - 1.6 * u) * (1 + 0.02 * Math.sin(TAU * 28 * u)), bell(0.115, 0.7), [1, 0.55, 0.3, 0.12]); mix(y, svf(v, 'bp', 1500, 0.9), t, 1); mix(y, env(svf(noise(0.05), 'bp', 3200, 1), bell(0.05)), t, 0.18); }); ['A5', 'Eb6'].forEach((n, k) => mix(y, I.box(hz(n)).slice(0, SR * 0.6), 0.02 + k * 0.4, 0.22)); sfx('doll_giggle', y); },
+  doll_step() { const y = buf(0.12); mix(y, woodKnock(900, 0.1), 0, 1); mix(y, modal(0.08, 2400, [[1, 0.5, 0.008]]), 0, 0.6); sfx('doll_step', y); },
+  doll_slash() { const y = buf(0.45); mix(y, whoosh(0.18, 1200, 6500, 1.6), 0, 1.4); mix(y, modal(0.4, 3400, [[1, 0.5, 0.09], [1.34, 0.4, 0.07], [2.1, 0.2, 0.04]]), 0.05, 0.6); sfx('doll_slash', y, 1.2, 5, 0.72); },
+  candle_wake() { const y = buf(0.9); mix(y, env(svf(noise(0.6), 'bp', t => 500 + 1500 * t, 0.7), ad(0.05, 0.15)), 0, 1.4); mix(y, glide(0.6, t => 240 + 380 * t, bell(0.55), [1, 0.3, 0.15]), 0.05, 0.4); for (let k = 0; k < 12; k++) mix(y, env(svf(noise(0.012), 'hp', 2500), ad(0.0005, 0.002)), rr(0.1, 0.8), rr(0.2, 0.6)); sfx('candle_wake', y); },
+  flame_burst() { const y = buf(1.5); mix(y, env(svf(noise(1.4), 'lp', t => 2600 * Math.exp(-t * 2) + 200), t => Math.min(1, t / 0.03) * Math.exp(-t / 0.35)), 0, 1.6); mix(y, thud(50, 0.16), 0, 1.1); mix(y, env(svf(noise(0.7), 'bp', 900, 0.7), t => (0.6 + 0.4 * Math.sin(TAU * 17 * t)) * bell(0.7, 0.8)(t)), 0.02, 0.8); for (let k = 0; k < 20; k++) mix(y, env(svf(noise(0.015), 'hp', 2000), ad(0.0005, 0.003)), rr(0.2, 1.3), rr(0.15, 0.6)); sfx('flame_burst', y, 1.9); },
+  candle_out() { const y = buf(0.8); mix(y, env(svf(noise(0.6), 'hp', t => 5200 - 3500 * t), ad(0.01, 0.14)), 0, 1); mix(y, glide(0.6, t => 420 * Math.exp(-t * 2.4), bell(0.55), [1, 0.4]), 0, 0.5); for (let k = 0; k < 4; k++) mix(y, glide(0.09, t => 240 + 900 * t, bell(0.08)), 0.25 + k * 0.11, 0.5); sfx('candle_out', y, 1.2, 5, 0.65); },
+  portal_open() { const y = buf(2.0); mix(y, env(svf(noise(1.9), 'bp', t => 350 + 260 * Math.sin(TAU * 1.7 * t) + 300 * t, 2.2), bell(1.9, 0.5)), 0, 1.3); ['D3', 'Ab3', 'C#4'].forEach((n, k) => mix(y, glide(1.9, t => hz(n) * (1 + 0.012 * Math.sin(TAU * (3 + k) * t)), bell(1.9, 0.6), [1, 0.5, 0.3, 0.2]), 0, 0.25)); mix(y, thud(50, 0.14), 0, 0.8); sfx('portal_open', y, 1.4); },
+  warp() { const y = buf(1.1); mix(y, whoosh(0.7, 300, 5200, 2.2), 0, 1.3); mix(y, glide(0.75, t => 200 * Math.exp(t * 3), bell(0.72, 0.8), [1, 0.35, 0.1]), 0, 0.45); mix(y, I.cel(hz('D6')).slice(0, SR * 0.6), 0.45, 0.5); mix(y, I.cel(hz('Ab5')).slice(0, SR * 0.5), 0.55, 0.4); sfx('warp', y); },
+  lamp_out() { const y = buf(1.8); mix(y, modal(0.1, 2200, [[1, 0.8, 0.008], [1.7, 0.5, 0.006]]), 0, 1); mix(y, glide(1.6, t => 520 * Math.exp(-t * 1.9) + 42, t => Math.min(1, t / 0.02) * Math.exp(-t / 0.7), [1, 0.5, 0.35, 0.2]), 0.03, 0.8); mix(y, env(svf(noise(1.4), 'lp', t => 1800 * Math.exp(-t * 3) + 80), bell(1.4, 0.6)), 0.03, 0.9); sfx('lamp_out', y, 1.4); },
+  piano_charge() { const y = buf(1.0); ['D3', 'F3', 'Ab3', 'B3', 'D4', 'F4', 'Ab4', 'B4', 'D5', 'F5', 'Ab5', 'B5'].forEach((n, k) => mix(y, piano(hz(n), 0.5), 0.02 + k * 0.072, 0.25 + k * 0.04)); sfx('piano_charge', y); },
+  piano_slam() { const y = buf(2.6); ['D2', 'Eb2', 'A2', 'D3', 'G#3', 'C#4', 'D4', 'F4', 'A4'].forEach((n, k) => mix(y, piano(hz(n), 2.5), k * 0.003, 0.5)); mix(y, thud(48, 0.2), 0, 1.4); mix(y, whoosh(0.7, 150, 1800, 0.8), 0.02, 0.9); mix(y, woodKnock(130), 0, 0.8); sfx('piano_slam', y, 1.9); },
   hover() { sfx('hover', I.block(760)); },
   click() { const y = buf(0.3); mix(y, I.block(620), 0, 1); mix(y, I.xylo(hz('D5')), 0.012, 0.6); sfx('click', y); },
   win: () => sting('win', 'D5 F5 A5 D6 - Bb5 C6 D6 - - - .', [['D4', 'F4', 'A4'], ['Bb3', 'D4', 'F4'], ['D4', 'F#4', 'A4']]),
