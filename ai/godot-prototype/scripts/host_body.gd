@@ -5,8 +5,8 @@ extends CharacterBody3D
 ## these; `controller` swaps between players on ejection.
 ##
 ## Floating motion mode and no gravity: this is a top-down game that happens to
-## be in 3D, so the body slides around one flat floor and never leaves it. The
-## node origin stays at y = 0 and the collider is offset upward instead.
+## be in 3D, so the body slides around a flat floor and never leaves it but by the
+## stairs. The node origin is at its feet and the collider is offset upward.
 
 var world: World
 var controller: Player = null
@@ -39,7 +39,7 @@ var _glow_state := -1
 func setup(p_world: World) -> void:
 	world = p_world
 	collision_layer = 1
-	collision_mask = 2 | 4          # walls | breakable obstacles
+	collision_mask = 2 | 4 | Stairs.RAIL          # walls | breakable obstacles | banisters
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	var shape := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
@@ -105,13 +105,13 @@ func _physics_process(delta: float) -> void:
 	velocity *= ts
 	velocity.y = 0.0
 	move_and_slide()
-	position.y = 0.0
+	position = world.grounded(position)
 
 	if world.is_server:
 		_handle_bumps()
 		_late_hits(delta)
 	else:
-		global_position += World.flat(world.view.correction(delta / Engine.time_scale))
+		global_position = world.grounded(global_position + world.view.correction(delta / Engine.time_scale))
 		world.view.moved_to(global_position)
 
 ## Client: we are the body, so it moves when we say and the host checks it.
@@ -121,7 +121,7 @@ func leads_itself() -> bool:
 
 func apply_net(b: Array) -> void:
 	if not leads_itself():
-		global_position = Vector3(b[0], 0.0, b[1])
+		global_position = Vector3(b[0], b[5], b[1])
 		_dodge_active = false
 		_iframes = 0.0
 		_roll_time = 0.0
@@ -256,10 +256,12 @@ func _process(delta: float) -> void:
 			* get_physics_process_delta_time()
 		if world.winner != null:
 			_shown = global_position
+		elif world.floors.size() > 1:
+			_shown = world.grounded(_shown)
 	else:
 		_shown = global_position          # smooth already: see NetView
 	var step := World.flat(_shown - was)
-	if step.length() > 2.5 and was != Vector3.ZERO:        # through a mirror or a painting
+	if _shown.distance_to(was) > 2.5 and was != Vector3.ZERO:        # through a mirror or a painting
 		for at in [was, _shown]:
 			Sfx.at("warp", at, 0.0, 0.0)
 			Fx.ring(world, at, Color(0.75, 0.5, 1.0), 2.4, 0.5)
@@ -273,7 +275,7 @@ func _process(delta: float) -> void:
 	var off := _shown - global_position
 	_model.position = off
 	_model.rotation.y = _facing
-	_ring.position = Vector3(off.x, 0.035, off.z)
+	_ring.position = off + Vector3(0, 0.035, 0)
 	_shield.position = off + Vector3(0, 0.75, 0)
 	_tag.position = off + Vector3(0, 2.05, 0)
 

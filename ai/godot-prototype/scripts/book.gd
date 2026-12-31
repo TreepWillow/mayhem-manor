@@ -22,11 +22,11 @@ func setup(p_world: World, pos: Vector3, p_dir: Vector3, p_thrower: Player, p_ki
 	kind = p_kind
 	if kind == PLATE or kind == KNIFE:
 		damage = Tuning.DISH_DAMAGE
-	position = Vector3(pos.x, Tuning.PROJECTILE_Y, pos.z)
+	position = pos + Vector3(0, Tuning.PROJECTILE_Y, 0)
 	dir = World.flat(p_dir).normalized()
 	thrower = p_thrower
 	collision_layer = 0
-	collision_mask = 1 | 2 | 4        # body | walls | obstacles
+	collision_mask = 1 | 2 | 4 | Stairs.SLAB        # body | walls | obstacles | stairs
 	var cs := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.15

@@ -78,6 +78,8 @@ func primary(_aim: Vector3) -> void:
 	_swing += 1
 
 func _local(at: Vector3) -> Vector2:      # x across, y along
+	if not World.level(at, global_position):
+		return Vector2(INF, INF)
 	var to := World.flat(at - global_position)
 	return Vector2(to.dot(Vector3(cos(yaw), 0, -sin(yaw))), to.dot(_fwd()))
 

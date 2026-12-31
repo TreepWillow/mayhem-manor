@@ -13,6 +13,9 @@ extends RefCounted
 ##   objects      [kind, x, z, facing in degrees, extra]
 ##                facing: 0 out of a north wall, 180 south, 90 west, -90 east
 ##   doors        [x, z, across a north-south wall?, doorway width]
+##   storeys      instead of all that: one such plan for each floor, bottom to top,
+##                with "stairs" [{from, rect, up}] between them. "up" is the way you
+##                climb. Spawns and the body are then Vector3(x, floor, z).
 ##   decor        optional; without it the walls are dressed automatically
 ##
 ## The rule every plan is drawn to (ai/notes/Manor Design.md): a trap only
@@ -20,7 +23,7 @@ extends RefCounted
 ## rooms have their middles taken up, and every room has two ways out.
 ## scenes/maptest.tscn checks each one for sealed or empty rooms.
 
-const ORDER := ["manor", "nursery", "cellars"]
+const ORDER := ["manor", "nursery", "cellars", "great"]
 
 const TABLE := 0.78             # stops books: cover
 const LOW := 0.40               # body only; books pass over
@@ -32,8 +35,12 @@ const GOLD := Color(0.78, 0.56, 0.24)
 static func get_map(id: String) -> Dictionary:
 	return DATA.get(id, DATA["manor"])
 
+## A house's floors, bottom to top. One with a single floor is its own.
+static func storeys(map: Dictionary) -> Array:
+	return map.get("storeys", [map])
+
 static func room_count(id: String) -> int:
-	return get_map(id).rooms.size()
+	return storeys(get_map(id)).reduce(func(n, f): return n + f.rooms.size(), 0)
 
 const DATA := {
 	#       0         430      900    1180        1576
@@ -313,5 +320,219 @@ const DATA := {
 			Vector2(600, 100), Vector2(1100, 100), Vector2(600, 800), Vector2(800, 550)],
 		"body": Vector2(925, 780),
 		"front": ["Cellar Steps", "S", 930.0],
+	},
+
+	# Four storeys, bottom to top, standing on top of each other. Stairs take up
+	# the same spot on the floor they leave and the one they reach, so whatever is
+	# on either has to keep clear of both.
+	"great": {
+		"name": "The Great House",
+		"blurb": "Four floors and forty rooms. The living take the stairs; the dead go through the ceiling.",
+		"stairs": [
+			{"from": 0, "rect": Rect2(90, 294, 240, 110), "up": "E"},      # Lower Stair -> Smoking Room
+			{"from": 0, "rect": Rect2(1280, 766, 230, 110), "up": "W"},    # River Gate -> Winter Garden
+			{"from": 1, "rect": Rect2(725, 400, 150, 240), "up": "N"},     # Great Hall -> the Landing
+			{"from": 1, "rect": Rect2(100, 766, 240, 110), "up": "E"},     # Great Kitchen -> Servants' Hall
+			{"from": 2, "rect": Rect2(120, 324, 240, 110), "up": "E"},     # Dressing Room -> West Loft
+			{"from": 2, "rect": Rect2(1220, 564, 240, 110), "up": "W"},    # East Stair -> East Loft
+		],
+		"storeys": [
+			{
+				"floor": "Cellars",
+				"rooms": [
+					{"name": "Coal Hole", "rect": Rect2(24, 24, 396, 246)},
+					{"name": "Lower Stair", "rect": Rect2(24, 294, 396, 246)},
+					{"name": "Larder", "rect": Rect2(24, 564, 396, 312)},
+					{"name": "Ossuary", "rect": Rect2(444, 24, 712, 256)},
+					{"name": "Long Vault", "rect": Rect2(444, 304, 712, 120), "hall": true},
+					{"name": "Dungeon", "rect": Rect2(444, 448, 344, 428)},
+					{"name": "Laboratory", "rect": Rect2(812, 448, 344, 428)},
+					{"name": "Buried Chapel", "rect": Rect2(1180, 24, 396, 276)},
+					{"name": "Cold Store", "rect": Rect2(1180, 324, 396, 236)},
+					{"name": "River Gate", "rect": Rect2(1180, 584, 396, 292)},
+				],
+				"walls_v": [
+					[420, 24, 876, [Vector2(100, 190), Vector2(330, 410), Vector2(640, 730)]],
+					[788, 424, 876, [Vector2(600, 690)]],
+					[1156, 24, 876, [Vector2(100, 190), Vector2(330, 410), Vector2(640, 730)]],
+				],
+				"walls_h": [
+					[270, 24, 420, [Vector2(338, 402)]], [540, 24, 420, [Vector2(180, 270)]],
+					[280, 444, 1156, [Vector2(560, 650), Vector2(950, 1040)]],
+					[424, 444, 1156, [Vector2(600, 690), Vector2(900, 990)]],
+					[300, 1180, 1576, [Vector2(1440, 1530)]], [560, 1180, 1576, [Vector2(1240, 1330)]],
+				],
+				"furniture": [
+					[Rect2(60, 60, 90, 70), LOW, "coal"], [Rect2(230, 120, 120, 80), TABLE, "crates"],
+					[Rect2(150, 680, 120, 80), TABLE, "crates"],
+					[Rect2(640, 120, 110, 54), TABLE, "tomb"], [Rect2(860, 120, 110, 54), TABLE, "tomb"],
+					[Rect2(480, 500, 70, 50), LOW, "bones"], [Rect2(560, 640, 120, 80), TABLE, "crates"],
+					[Rect2(920, 540, 120, 90), TALL, "still"], [Rect2(890, 740, 190, 70), TABLE, "workbench"],
+					[Rect2(1320, 130, 110, 54), TABLE, "tomb"], [Rect2(1340, 420, 90, 50), TABLE, "ice"],
+				],
+				"fires": [],
+				"objects": [
+					["barrel", 200, 225], ["lamp", 390, 50], ["mirror", 24, 190, 90, "red"], ["candle", 200, 60],
+					["box", 200, 500], ["painting", 24, 470, 90], ["clock", 408, 480, -90],
+					["shelf", 100, 575], ["barrel", 60, 830], ["dishes", 380, 800], ["dresser", 300, 865, 180],
+					["doll", 480, 60, 45], ["candle", 1120, 60], ["box", 800, 240], ["shelf", 700, 35], ["barrel", 1020, 80],
+					["rug", 700, 364, 90], ["barrel", 480, 390], ["painting", 800, 304, 0], ["clock", 780, 412, 180],
+					["chair", 480, 840, 135], ["mirror", 600, 876, 180, "green"], ["doll", 750, 480, -45], ["box", 720, 800],
+					["dishes", 850, 480], ["candle", 1120, 850], ["shelf", 980, 865, 180], ["lamp", 835, 850],
+					["painting", 1576, 200, -90], ["candle", 1210, 50], ["piano", 1480, 75], ["doll", 1210, 270, 90],
+					["barrel", 1540, 360], ["box", 1220, 500], ["chair", 1540, 530, -135],
+					["barrel", 1215, 850], ["box", 1400, 640], ["lamp", 1550, 610], ["mirror", 1180, 780, 90, "violet"],
+				],
+				"doors": [[432, 370, true, 80.0], [1168, 370, true, 80.0], [800, 645, true, 90.0]],
+			},
+			{
+				"floor": "Ground floor",
+				"rooms": [
+					{"name": "Music Room", "rect": Rect2(24, 24, 356, 246)},
+					{"name": "Smoking Room", "rect": Rect2(24, 294, 356, 226)},
+					{"name": "Great Kitchen", "rect": Rect2(24, 544, 356, 332)},
+					{"name": "Ballroom", "rect": Rect2(404, 24, 792, 276)},
+					{"name": "Servants' Passage", "rect": Rect2(404, 324, 116, 552), "hall": true},
+					{"name": "Great Hall", "rect": Rect2(544, 324, 512, 552)},
+					{"name": "Picture Gallery", "rect": Rect2(1080, 324, 116, 552), "hall": true},
+					{"name": "Banquet Hall", "rect": Rect2(1220, 24, 356, 306)},
+					{"name": "Trophy Room", "rect": Rect2(1220, 354, 356, 206)},
+					{"name": "Winter Garden", "rect": Rect2(1220, 584, 356, 292)},
+				],
+				"walls_v": [
+					[380, 24, 876, [Vector2(110, 200), Vector2(415, 500), Vector2(640, 730)]],
+					[520, 300, 876, [Vector2(370, 460), Vector2(740, 830)]],
+					[1056, 300, 876, [Vector2(540, 640), Vector2(760, 850)]],
+					[1196, 24, 876, [Vector2(110, 200), Vector2(400, 490), Vector2(650, 740)]],
+				],
+				"walls_h": [
+					[270, 24, 380, [Vector2(28, 88)]], [520, 24, 380, [Vector2(200, 290)]],
+					[300, 404, 1196, [Vector2(420, 505), Vector2(745, 855), Vector2(1095, 1180)]],
+					[330, 1220, 1576, [Vector2(1450, 1540)]], [560, 1220, 1576, [Vector2(1260, 1350)]],
+				],
+				"furniture": [
+					[Rect2(150, 120, 120, 40), LOW, "sofa_s"], [Rect2(24, 100, 12, 80), TALL, "hearth"],
+					[Rect2(130, 630, 170, 80), TABLE, "island"],
+					[Rect2(600, 130, 100, 70), TABLE, "hall_table"], [Rect2(900, 130, 100, 70), TABLE, "hall_table"],
+					[Rect2(1270, 130, 250, 80), TABLE, "dining_table"], [Rect2(1564, 230, 12, 80), TALL, "hearth"],
+					[Rect2(1340, 430, 140, 70), TABLE, "desk"], [Rect2(1340, 630, 160, 90), LOW, "planter"],
+				],
+				"fires": [["Music Room", "W", 140.0], ["Banquet Hall", "E", 270.0]],
+				"objects": [
+					["piano", 290, 215], ["chair", 70, 60, 45], ["window", 200, 24, 0], ["mirror", 24, 235, 90, "gold"],
+					["chair", 60, 490, 135], ["box", 320, 480], ["painting", 24, 445, 90], ["lamp", 140, 445],
+					["dishes", 60, 580], ["dresser", 335, 555], ["barrel", 350, 745], ["box", 60, 700],
+					["window", 700, 24, 0], ["window", 1000, 24, 0], ["candle", 430, 60], ["candle", 1165, 60], ["clock", 800, 36],
+					["doll", 700, 270, 180], ["chair", 560, 270, 180], ["chair", 940, 270, 180], ["painting", 404, 250, 90],
+					["rug", 462, 510, 0], ["painting", 404, 580, 90], ["clock", 508, 690, -90], ["box", 490, 850], ["window", 440, 876, 180],
+					["box", 580, 350], ["shelf", 1045, 480, -90], ["candle", 585, 850], ["painting", 544, 600, 90],
+					["mirror", 1056, 700, -90, "blue"], ["chair", 1010, 355], ["lamp", 670, 690], ["rug", 640, 440, 0], ["doll", 960, 850, -135],
+					["painting", 1080, 480, 90], ["painting", 1196, 590, -90], ["clock", 1092, 700, 90], ["rug", 1138, 520, 0],
+					["box", 1110, 855], ["window", 1160, 876, 180],
+					["dresser", 1300, 35], ["window", 1420, 24, 0], ["dishes", 1250, 300], ["chair", 1420, 300, 180], ["candle", 1245, 60],
+					["shelf", 1290, 365], ["painting", 1576, 440, -90], ["lamp", 1550, 380], ["box", 1420, 535],
+					["window", 1576, 650, -90], ["barrel", 1550, 740], ["box", 1420, 605], ["doll", 1245, 610, 45],
+				],
+				"doors": [[392, 155, true, 90.0], [800, 312, false, 110.0], [1208, 445, true, 90.0], [532, 785, true, 90.0]],
+				"front": ["Great Hall", "S", 800.0],
+			},
+			{
+				"floor": "First floor",
+				"rooms": [
+					{"name": "Upper Library", "rect": Rect2(24, 24, 456, 276)},
+					{"name": "Dressing Room", "rect": Rect2(24, 324, 456, 216)},
+					{"name": "Servants' Hall", "rect": Rect2(24, 564, 456, 312)},
+					{"name": "Blue Parlour", "rect": Rect2(504, 24, 284, 276)},
+					{"name": "Card Room", "rect": Rect2(812, 24, 284, 276)},
+					{"name": "The Landing", "rect": Rect2(504, 324, 592, 392)},
+					{"name": "Portrait Room", "rect": Rect2(504, 740, 592, 136), "hall": true},
+					{"name": "Lady's Parlour", "rect": Rect2(1120, 24, 456, 276)},
+					{"name": "Museum", "rect": Rect2(1120, 324, 456, 216)},
+					{"name": "East Stair", "rect": Rect2(1120, 564, 456, 312)},
+				],
+				"walls_v": [
+					[480, 24, 876, [Vector2(110, 200), Vector2(440, 530), Vector2(600, 690), Vector2(765, 850)]],
+					[788, 24, 300, [Vector2(180, 270)]],
+					[1096, 24, 876, [Vector2(110, 200), Vector2(420, 510), Vector2(600, 690), Vector2(765, 850)]],
+				],
+				"walls_h": [
+					[300, 24, 480, [Vector2(380, 460)]], [540, 24, 480, [Vector2(200, 290)]],
+					[300, 504, 1096, [Vector2(600, 690), Vector2(910, 1000)]], [716, 504, 1096, [Vector2(755, 845)]],
+					[300, 1120, 1576, [Vector2(1440, 1530)]], [540, 1120, 1576, [Vector2(1480, 1560)]],
+				],
+				"furniture": [
+					[Rect2(130, 120, 180, 90), TABLE, "library_table"], [Rect2(160, 620, 180, 90), TABLE, "library_table"],
+					[Rect2(580, 60, 120, 40), LOW, "sofa_n"], [Rect2(600, 165, 90, 60), TABLE, "hall_table"],
+					[Rect2(890, 120, 120, 100), TABLE, "billiards"], [Rect2(930, 480, 100, 70), TABLE, "hall_table"],
+					[Rect2(1290, 130, 150, 70), TABLE, "sewing"], [Rect2(1564, 110, 12, 80), TALL, "hearth"],
+					[Rect2(1300, 410, 110, 54), TABLE, "tomb"], [Rect2(1220, 755, 110, 50), TABLE, "gold"],
+				],
+				"fires": [["Lady's Parlour", "E", 150.0]],
+				"objects": [
+					["shelf", 100, 35], ["shelf", 320, 35], ["window", 210, 24, 0], ["chair", 60, 260, 45], ["lamp", 445, 60], ["mirror", 24, 160, 90, "blue"],
+					["dresser", 100, 529, 180], ["chair", 400, 500, -135], ["candle", 60, 470], ["painting", 24, 420, 90],
+					["box", 440, 580], ["dishes", 60, 600], ["barrel", 425, 735], ["clock", 36, 710, 90],
+					["doll", 540, 60, 45], ["painting", 504, 250, 90], ["candle", 760, 60], ["chair", 740, 140, -90],
+					["dresser", 1000, 35], ["lamp", 840, 60], ["box", 850, 260], ["doll", 1060, 255, -135],
+					["rug", 600, 440, 0], ["shelf", 515, 385, 90], ["painting", 504, 565, 90], ["clock", 740, 336], ["painting", 1096, 370, -90],
+					["chair", 1060, 685, -135], ["box", 560, 680], ["lamp", 1060, 560], ["mirror", 650, 716, 180, "violet"], ["candle", 950, 690],
+					["window", 700, 876, 180], ["window", 900, 876, 180], ["painting", 570, 740, 0], ["painting", 1000, 740, 0],
+					["rug", 560, 808, 90], ["doll", 1050, 855, -135], ["box", 800, 850],
+					["piano", 1200, 75], ["doll", 1540, 60, -45], ["mirror", 1576, 250, -90, "green"], ["dresser", 1350, 289, 180], ["chair", 1160, 260, 45],
+					["shelf", 1200, 335], ["painting", 1330, 324, 0], ["clock", 1564, 440, -90], ["box", 1160, 380], ["doll", 1480, 480, 180],
+					["window", 1576, 740, -90], ["barrel", 1540, 840], ["box", 1300, 845], ["lamp", 1150, 730], ["dresser", 1420, 865, 180],
+				],
+				"doors": [[492, 485, true, 90.0], [1108, 465, true, 90.0], [800, 728, false, 90.0], [1108, 155, true, 90.0]],
+			},
+			{
+				"floor": "Attic",
+				"rooms": [
+					{"name": "Telescope Room", "rect": Rect2(24, 24, 476, 276)},
+					{"name": "West Loft", "rect": Rect2(24, 324, 476, 216)},
+					{"name": "Sewing Loft", "rect": Rect2(24, 564, 476, 312)},
+					{"name": "Box Room", "rect": Rect2(524, 24, 512, 226)},
+					{"name": "The Rafters", "rect": Rect2(524, 274, 512, 126), "hall": true},
+					{"name": "Costume Store", "rect": Rect2(524, 424, 512, 216)},
+					{"name": "Séance Room", "rect": Rect2(524, 664, 512, 212)},
+					{"name": "Clock Loft", "rect": Rect2(1060, 24, 516, 276)},
+					{"name": "Bird Loft", "rect": Rect2(1060, 324, 516, 196)},
+					{"name": "East Loft", "rect": Rect2(1060, 544, 516, 332)},
+				],
+				"walls_v": [
+					[500, 24, 876, [Vector2(110, 200), Vector2(328, 398), Vector2(450, 535), Vector2(740, 830)]],
+					[1036, 24, 876, [Vector2(100, 190), Vector2(328, 398), Vector2(555, 635), Vector2(740, 830)]],
+				],
+				"walls_h": [
+					[300, 24, 500, [Vector2(385, 475)]], [540, 24, 500, [Vector2(200, 290)]],
+					[250, 524, 1036, [Vector2(600, 690), Vector2(880, 970)]], [400, 524, 1036, [Vector2(735, 825)]],
+					[640, 524, 1036, [Vector2(600, 690), Vector2(890, 980)]],
+					[300, 1060, 1576, [Vector2(1300, 1390)]], [520, 1060, 1576, [Vector2(1090, 1180), Vector2(1480, 1560)]],
+				],
+				"furniture": [
+					[Rect2(180, 130, 140, 70), TABLE, "desk"], [Rect2(180, 690, 150, 70), TABLE, "sewing"],
+					[Rect2(640, 110, 120, 80), TABLE, "crates"], [Rect2(850, 100, 140, 90), TABLE, "hampers"],
+					[Rect2(690, 500, 190, 60), TALL, "puppets"], [Rect2(740, 740, 100, 70), TABLE, "hall_table"],
+					[Rect2(1230, 130, 190, 70), TABLE, "workbench"], [Rect2(1290, 390, 120, 80), TABLE, "crates"],
+					[Rect2(1200, 750, 110, 60), LOW, "horse"], [Rect2(1400, 740, 70, 60), TALL, "dollhouse"],
+				],
+				"fires": [],
+				"objects": [
+					["window", 24, 220, 90], ["window", 250, 24, 0], ["chair", 440, 60, -45], ["lamp", 60, 60], ["box", 100, 265], ["mirror", 500, 250, -90, "gold"],
+					["box", 60, 505], ["painting", 24, 440, 90], ["candle", 330, 500], ["dresser", 410, 529, 180],
+					["doll", 60, 600, 45], ["doll", 460, 600, -45], ["shelf", 120, 865, 180], ["clock", 488, 690, -90], ["chair", 380, 840, 180],
+					["box", 560, 60], ["box", 1000, 60], ["box", 780, 220], ["window", 800, 24, 0], ["barrel", 560, 215], ["mirror", 1036, 222, -90, "red"],
+					["rug", 620, 337, 90], ["candle", 560, 380], ["painting", 780, 274, 0], ["barrel", 1005, 295],
+					["dresser", 600, 435], ["dresser", 950, 435], ["doll", 850, 610, 180], ["painting", 524, 590, 90], ["chair", 1000, 490, -90],
+					["lamp", 560, 700], ["candle", 1000, 850], ["chair", 690, 845, 180], ["window", 800, 876, 180], ["painting", 800, 664, 0], ["clock", 1024, 700, -90],
+					["clock", 1100, 36], ["clock", 1500, 36], ["clock", 1564, 200, -90], ["shelf", 1300, 35], ["box", 1100, 260], ["doll", 1540, 265, -135],
+					["window", 1576, 420, -90], ["candle", 1240, 355], ["box", 1440, 490], ["chair", 1220, 485, 180],
+					["barrel", 1540, 720], ["window", 1576, 820, -90], ["box", 1100, 840], ["painting", 1060, 700, 90], ["dishes", 1260, 850], ["shelf", 1450, 865, 180],
+				],
+				"doors": [[512, 155, true, 90.0], [780, 412, false, 90.0], [1048, 595, true, 80.0], [1345, 312, false, 90.0]],
+			},
+		],
+		"spawns": [Vector3(110, 1, 220), Vector3(1240, 1, 250), Vector3(380, 2, 230), Vector3(1240, 2, 240),
+			Vector3(700, 0, 220), Vector3(1080, 0, 480), Vector3(900, 3, 337), Vector3(420, 3, 800)],
+		"body": Vector3(800, 1, 740),
 	},
 }

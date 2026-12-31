@@ -105,7 +105,7 @@ func _open_settings() -> void:
 	_settings.changed.connect(func(_key: String):
 		if world != null:
 			world.apply_camera()
-			world.manor.set_shadows(Settings.FANCY_LIGHT))
+			world.set_shadows(Settings.FANCY_LIGHT))
 	_settings.closed.connect(_focus_first)
 	_root.add_child(_settings)
 

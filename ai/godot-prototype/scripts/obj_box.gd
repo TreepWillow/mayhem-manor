@@ -35,7 +35,7 @@ func setup(p_world: World, pos: Vector3) -> void:
 	super.setup(p_world, pos)
 	display_name = "Trunk"
 	radius = 26.0 * Tuning.S
-	_home = World.flat(pos)
+	_home = pos
 
 func label_height() -> float:
 	return 1.3
@@ -110,7 +110,7 @@ func incoming_attack() -> Dictionary:
 		return {}
 	var to := World.flat(body().global_position - _home)
 	var along := to.dot(_dir)
-	if along < 0.0 or along > reach + Tuning.BOX_HIT_RADIUS \
+	if not World.level(body().global_position, _home) or along < 0.0 or along > reach + Tuning.BOX_HIT_RADIUS \
 			or (to - _dir * along).length() > Tuning.BOX_HIT_RADIUS * 1.4:
 		return {}
 	return {"key": "%d/%d" % [net_index, _swing], "dir": _dir,

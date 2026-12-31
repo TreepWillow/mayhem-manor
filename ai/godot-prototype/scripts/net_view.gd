@@ -14,12 +14,15 @@ extends RefCounted
 
 const LEAST := 40.0              # ms behind the newest snapshot, at best...
 const MOST := 220.0              # ...and at worst
+const RECENT := 150              # snapshots, so five seconds
 const JUMP := 2.0                # metres between two snapshots: a teleport, so no in-between
 
 var world: World
 var _queue := []                 # [{t, ...}], the first is the one on screen
 var _applied := -1.0
+var _newest := -1.0
 var _offsets := []               # recent (our clock - host's clock at sending)
+var _gaps := []                  # and how much host time each one covers, with any lost before it
 var _shown_at := -1.0            # the host time being shown, ms
 var _margin := LEAST
 var _last_ms := 0.0
@@ -45,10 +48,13 @@ func arrived(s: Dictionary) -> void:
 	for r in s.o:
 		rows[r[0]] = r
 	s["rows"] = rows
+	_gaps.append(s.t - _newest if _newest > 0.0 else 1000.0 / World.SNAPSHOT_HZ)
+	_newest = s.t
 	_queue.append(s)
 	_offsets.append(now() - s.t)
-	if _offsets.size() > 90:
+	if _offsets.size() > RECENT:
 		_offsets.pop_front()
+		_gaps.pop_front()
 	_check_ourselves(s)
 
 ## Every frame: move the clock on, and draw whatever it says.
@@ -58,13 +64,14 @@ func play() -> void:
 	_last_ms = ms
 	if _queue.is_empty():
 		return
-	# The quickest recent arrivals say how far away the host is; how much later
-	# the slow ones were says how long we have to wait to never run dry.
-	var sorted := _offsets.duplicate()
-	sorted.sort()
-	var base: float = sorted[0]
-	var late: float = sorted[mini(int(sorted.size() * 0.95), sorted.size() - 1)] - base
-	_margin = lerpf(_margin, clampf(1000.0 / World.SNAPSHOT_HZ + late + 6.0, LEAST, MOST), 0.02 if _offsets.size() > 20 else 0.3)
+	# The quickest recent arrival says how far away the host is. The one that came
+	# longest after the one before it had been used up, whether it was late or
+	# followed one that got lost, says how long we have to wait to never run dry.
+	var base: float = _offsets.min()
+	var dry := 0.0
+	for i in _offsets.size():
+		dry = maxf(dry, _offsets[i] - base + _gaps[i])
+	_margin = lerpf(_margin, clampf(dry + 6.0, LEAST, MOST), 0.02 if _offsets.size() > 20 else 0.3)
 	var want := ms - base - _margin
 	if _shown_at < 0.0 or absf(want - _shown_at) > 400.0:
 		_shown_at = want
@@ -87,11 +94,11 @@ func _apply(s: Dictionary) -> void:
 	_applied = s.t
 	world.apply_snapshot(s)
 
-static func between(ax: float, az: float, bx: float, bz: float, f: float) -> Vector3:
-	var a := Vector3(ax, 0, az)
+static func between(ax: float, az: float, bx: float, bz: float, f: float, ay := 0.0, by := 0.0) -> Vector3:
+	var a := Vector3(ax, ay, az)
 	if is_nan(bx) or is_nan(ax):
 		return a
-	var b := Vector3(bx, 0, bz)
+	var b := Vector3(bx, by, bz)
 	return a if a.distance_to(b) > JUMP else a.lerp(b, f)
 
 # ---------------------------------------------------------------------------
@@ -127,7 +134,7 @@ func _check_ourselves(s: Dictionary) -> void:
 	var body: bool = s.b[2] == me.index
 	if body != (me.state == Player.State.BODY) or s.p[me.index][1] != int(me.state):
 		return
-	var said := Vector3(s.b[0], 0, s.b[1]) if body else Vector3(s.p[me.index][3], 0, s.p[me.index][4])
+	var said := Vector3(s.b[0], s.b[5], s.b[1]) if body else Vector3(s.p[me.index][3], s.p[me.index][9], s.p[me.index][4])
 	_off = said - _where_at(at)
 
 func _where_at(ms: float) -> Vector3:

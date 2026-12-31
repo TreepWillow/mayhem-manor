@@ -8,7 +8,7 @@ extends Node
 ## SHOT_AT      seconds before the capture, comma-separated for several
 ## SHOT_BOTS    play solo against this many bots (default: a shared screen)
 ## SHOT_MAP     "manor", "nursery" or "cellars"
-## SHOT_VIEW    "first" for first person
+## SHOT_VIEW    "first" for first person, "above" for bird's eye (SHOT_ZOOM metres up)
 ## SHOT_STAGE   "body", "ghost" or "trunk": what you are when the match opens
 
 func _ready() -> void:
@@ -25,11 +25,15 @@ func _ready() -> void:
 	Sfx.apply_volumes()
 	if not OS.get_environment("SHOT_MAP").is_empty():
 		Match.map = OS.get_environment("SHOT_MAP")
-	CameraRig.FIRST_PERSON = OS.get_environment("SHOT_VIEW") == "first"
+	CameraRig.set_view(maxi(0, ["third", "first", "above"].find(OS.get_environment("SHOT_VIEW"))))
+	if not OS.get_environment("SHOT_ZOOM").is_empty():
+		CameraRig.ZOOM = float(OS.get_environment("SHOT_ZOOM"))
 	if not OS.get_environment("SHOT_SEED").is_empty():
 		seed(int(OS.get_environment("SHOT_SEED")))
 	add_child(load(path).instantiate())
 	_stage(get_child(0), OS.get_environment("SHOT_STAGE"))
+	if not OS.get_environment("SHOT_PUT").is_empty():      # after any stage has had its turn
+		get_tree().create_timer(0.6).timeout.connect(_put.bind(get_child(0) as World))
 	var out := OS.get_environment("SHOT_OUT")
 	if not OS.get_environment("SHOT_CAM").is_empty():
 		await get_tree().create_timer(1.0).timeout
@@ -103,6 +107,7 @@ func _cameras(w: World, out: String) -> void:
 	for spec in OS.get_environment("SHOT_CAM").split(";", false):
 		var v := spec.split_floats(",")
 		cam.global_position = Vector3(v[0] * Tuning.S, v[4], v[1] * Tuning.S)
+		w.camera.global_position = cam.global_position      # which storeys to draw goes by that one
 		cam.global_rotation = Vector3(deg_to_rad(v[3]), deg_to_rad(v[2]), 0.0)
 		await get_tree().create_timer(0.3).timeout
 		await RenderingServer.frame_post_draw
@@ -111,6 +116,15 @@ func _cameras(w: World, out: String) -> void:
 	print("sounds: ", Sfx.plays)
 	print("shots: %d  fps: %d" % [n, Engine.get_frames_per_second()])
 	get_tree().quit()
+
+## SHOT_PUT "x,floor,z,yaw": stand the player there; a floor of 1.5 is half-way up
+## the stairs.
+func _put(w: World) -> void:
+	var v := OS.get_environment("SHOT_PUT").split_floats(",")
+	var me := w.viewer()
+	var who: Node3D = w.host_body if me.state == Player.State.BODY else me
+	who.global_position = World.spot(Vector3(v[0], v[1], v[2]))
+	w.camera.yaw = deg_to_rad(v[3])
 
 func _stage(w: Node, what: String) -> void:
 	if not w is World or what.is_empty():

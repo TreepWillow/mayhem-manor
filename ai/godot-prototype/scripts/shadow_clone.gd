@@ -23,7 +23,7 @@ func setup(p_world: World, p_maker: Player, id: int, at: Vector3) -> void:
 	world = p_world
 	maker = p_maker
 	net_id = id
-	position = World.flat(at)
+	position = at
 	_was = position
 
 func _ready() -> void:
@@ -53,16 +53,16 @@ func step(delta: float) -> bool:
 	if gap < Tuning.CLONE_SIGHT:
 		_goal = hb
 		_run = true
-	elif _goal == Vector3.INF or World.flat_dist(position, _goal) < 0.4:
+	elif _goal == Vector3.INF or position.distance_to(_goal) < 0.4:
 		# Wandering, but towards where the trouble is as often as not.
-		_goal = world.nav.random_spot()
+		_goal = world.nav.random_spot(World.storey_of(hb.y))
 		for i in 2:
-			var other := world.nav.random_spot()
+			var other := world.nav.random_spot(World.storey_of(hb.y))
 			if World.flat_dist(other, hb) < World.flat_dist(_goal, hb):
 				_goal = other
 		_run = randf() < 0.5
 	var pace := (Tuning.GHOST_RUN_SPEED if _run else Tuning.GHOST_WALK_SPEED) * Tuning.CLONE_PACE * Tuning.MOVE_SPEED
-	position = position.move_toward(World.flat(_goal), pace * d)
+	position = position.move_toward(_goal, pace * d)
 	if _run:
 		_dust -= d
 		if _dust <= 0.0:
@@ -72,10 +72,10 @@ func step(delta: float) -> bool:
 	return true
 
 func net_state(for_body: bool) -> Array:
-	return [net_id, position.x, position.z, -1 if for_body or maker == null else maker.index, rising]
+	return [net_id, position.x, position.z, -1 if for_body or maker == null else maker.index, rising, position.y]
 
 func apply_net(s: Array) -> void:
-	position = Vector3(s[1], 0, s[2])
+	position = Vector3(s[1], s[5], s[2])
 	rising = s[4]
 
 func _process(delta: float) -> void:

@@ -3,6 +3,8 @@ extends Camera3D
 
 ## Third person: behind your ghost, your body, or the trunk you are hiding in.
 ## First person, for those who prefer it: out of the eyes of the same three.
+## Bird's eye: over the floor you are on, with the roof off. North is up, the
+## cursor aims and the wheel zooms. V goes round all three.
 ##
 ## Used whenever a screen belongs to one player (solo, online). A shared screen
 ## has nobody to stand behind, so it keeps the fixed view over the whole house.
@@ -17,6 +19,19 @@ const PITCH_MAX := 0.42
 static var SENSITIVITY := 1.0
 static var DISTANCE := 4.4
 static var FIRST_PERSON := false          # this screen's choice; nobody else is told
+static var OVERHEAD := false              # never both
+static var ZOOM := 17.0                   # metres up, for that one
+
+const VIEWS := ["Third person", "First person", "Bird's eye"]
+const ZOOM_RANGE := Vector2(9.0, 28.0)    # the furthest shows the whole floor
+
+static func view_now() -> int:
+	return 2 if OVERHEAD else int(FIRST_PERSON)
+
+static func set_view(i: int) -> void:
+	FIRST_PERSON = i == 1
+	OVERHEAD = i == 2
+
 
 const FP_PITCH := Vector2(-1.35, 1.25)
 const FP_LEVEL := 0.2                     # a view from behind looks down; eyes look ahead
@@ -38,6 +53,8 @@ var _orbit := false
 var _outside := 0.0
 var _fp := 0.0                 # 0 behind you, 1 in your head
 var _fp_was := false
+var _over := 0.0               # 0 down here, 1 up there
+var _above := Vector3.INF
 var _eye := Vector3.ZERO
 var _eye_lag := Vector3.ZERO   # so moving into a new head is a glide, not a cut
 var _head_of: Node = null
@@ -56,6 +73,7 @@ func setup(p_world: World, p_follow: bool) -> void:
 	cull_mask &= ~OWN_LAYER
 	_fp_was = FIRST_PERSON
 	_fp = 1.0 if FIRST_PERSON else 0.0
+	_over = 1.0 if OVERHEAD else 0.0
 	if FIRST_PERSON:
 		pitch += FP_LEVEL
 	_hand = ViewHand.new()
@@ -65,12 +83,23 @@ func setup(p_world: World, p_follow: bool) -> void:
 
 func set_follow(on: bool) -> void:
 	follow = on
-	world.manor.upper.visible = on
-	# Under the shared camera the walls drop to dado height so they hide less.
-	world.manor.walls.scale.y = 1.0 if on else 0.46
-	world.manor.set_distance_fade(on)
+	_roof(on and not overhead())
 	if not on:
 		overview()
+
+## Seen from above, ceilings come off and walls drop to dado height so they hide less.
+func _roof(on: bool) -> void:
+	_roofed = on
+	for m in world.manors:
+		m.upper.visible = on
+		m.walls.scale.y = 1.0 if on else 0.46
+		m.set_distance_fade(on)
+
+var _roofed := true
+
+## True once this screen is looking down on the house.
+func overhead() -> bool:
+	return follow and _over > 0.5
 
 func overview() -> void:
 	var centre := Vector3(Tuning.ROOM_W / 2.0, 0.0, Tuning.ROOM_H / 2.0)
@@ -84,8 +113,7 @@ func overview() -> void:
 func backdrop() -> void:
 	_orbit = true
 	follow = false
-	world.manor.upper.visible = true
-	world.manor.walls.scale.y = 1.0
+	_roof(true)
 	fov = 62.0
 	RenderingServer.global_shader_parameter_set("cut_focus", Vector4.ZERO)
 
@@ -100,6 +128,9 @@ func _pitch_limits() -> Vector2:
 	return FP_PITCH if FIRST_PERSON else Vector2(PITCH_MIN, PITCH_MAX)
 
 func _capturing() -> bool:
+	return _playing() and not OVERHEAD          # up there you point with it
+
+func _playing() -> bool:
 	return follow and world.winner == null and not get_tree().paused and not world.menu_open() and world.viewer() != null
 
 ## Take the mouse to look around with, or give it back. The pause menu calls this
@@ -117,9 +148,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		var m := event as InputEventMouseMotion
 		yaw -= m.relative.x * 0.0026 * SENSITIVITY
 		pitch = clampf(pitch - m.relative.y * 0.0022 * SENSITIVITY, _pitch_limits().x, _pitch_limits().y)
-	elif _capturing() and (Binds.hit(event, "p1", "view") or Binds.hit(event, "pad", "view")):
-		FIRST_PERSON = not FIRST_PERSON
+	elif _playing() and (Binds.hit(event, "p1", "view") or Binds.hit(event, "pad", "view")):
+		set_view((view_now() + 1) % VIEWS.size())
 		Settings.save()
+	elif OVERHEAD and _playing() and event is InputEventMouseButton and event.pressed:
+		match (event as InputEventMouseButton).button_index:
+			MOUSE_BUTTON_WHEEL_UP: ZOOM = maxf(ZOOM_RANGE.x, ZOOM - 1.5)
+			MOUSE_BUTTON_WHEEL_DOWN: ZOOM = minf(ZOOM_RANGE.y, ZOOM + 1.5)
 
 func _process(delta: float) -> void:
 	if _orbit:
@@ -145,6 +180,9 @@ func _process(delta: float) -> void:
 	pitch = clampf(pitch, _pitch_limits().x, _pitch_limits().y)
 	_fp = move_toward(_fp, 1.0 if FIRST_PERSON else 0.0, delta / Engine.time_scale / 0.28)
 
+	_over = move_toward(_over, 1.0 if OVERHEAD else 0.0, delta / Engine.time_scale / 0.3)
+	if _roofed == overhead():
+		_roof(not overhead())
 	var at := me.global_position
 	var height := 1.25
 	var shoulder := 0.42
@@ -164,7 +202,7 @@ func _process(delta: float) -> void:
 			dist = DISTANCE + 0.9
 			var o := me.possessed_view()
 			if o != null:
-				at = World.flat(o.view_point())
+				at = World.feet(o.view_point())
 				if o.view_point() != o.anchor():
 					hole = 2.6
 				else:
@@ -179,7 +217,7 @@ func _process(delta: float) -> void:
 		_:
 			at = me.smooth_position()
 			pace = me.pace()
-	var target := World.flat(at) + Vector3(0, height, 0)
+	var target := at + Vector3(0, height, 0)
 	if not _placed or _focus.distance_to(target) > 5.0:
 		_focus = target
 		if not _placed:
@@ -192,10 +230,22 @@ func _process(delta: float) -> void:
 	var off := look * Vector3(shoulder, 0.12, dist)
 	# Never through the ceiling or the floor: come in closer instead.
 	var room := 1.0
-	if off.y > 0.0:
-		room = minf(room, (Manor.CEILING - 0.28 - _focus.y) / off.y)
+	var base := World.feet(at).y
+	if _near_stairs(at):
+		# There are holes in it here, so look for what is really in the way.
+		var reach := off.length()
+		var q := PhysicsRayQueryParameters3D.create(_focus, _focus + off * (1.0 + 2.0 / reach), Stairs.SLAB)
+		var hit := world.get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			# Stay the same distance off it however shallow the angle.
+			var slant := maxf(absf((off / reach).dot(hit.normal)), 0.12)
+			room = clampf((_focus.distance_to(hit.position) - 0.28 / slant) / reach, 0.05, 1.0)
+	elif absf(_focus.y - base - height) > 0.4:
+		pass                      # a ghost on its way through a ceiling
+	elif off.y > 0.0:
+		room = minf(room, (base + Manor.CEILING - 0.28 - _focus.y) / off.y)
 	elif off.y < 0.0:
-		room = minf(room, (_focus.y - 0.22) / -off.y)
+		room = minf(room, (_focus.y - base - 0.22) / -off.y)
 	if solid:
 		# The body is made of meat, so its camera stops at walls.
 		var q := PhysicsRayQueryParameters3D.create(_focus, _focus + off * 1.06, 2)
@@ -232,13 +282,50 @@ func _process(delta: float) -> void:
 	_kick = lerpf(_kick, clampf(pace / 8.0, 0.0, 1.0), 1.0 - exp(-4.0 * delta))
 	fov = 66.0 + _kick * 7.0
 	RenderingServer.global_shader_parameter_set("cut_focus",
-		Vector4(_focus.x, _focus.y - 0.35, _focus.z, (0.75 if solid else hole) * (1.0 - _fp)))      # your own eyes do not see through walls
-	if me.input.third_person:
+		Vector4(_focus.x, _focus.y - 0.35, _focus.z, (0.75 if solid else hole) * (1.0 - _fp) * (1.0 - _over)))      # your own eyes do not see through walls
+	if _over > 0.0:
+		_from_above(at, delta)
+	if me.input.third_person and overhead():
+		me.input.look_yaw = 0.0
+		me.input.look_point = _pointed_at(me, at)
+		me.input.look_floor = me.input.look_point
+	elif me.input.third_person:
 		me.input.look_yaw = yaw
-		me.input.look_point = _aim_point(World.flat(_eye) if first_person() else at)
+		me.input.look_point = _aim_point(Vector3(_eye.x, base, _eye.z) if first_person() else at, base)
 		var gaze := -global_basis.z
-		var down: Variant = Plane(Vector3.UP, 0.0).intersects_ray(global_position, gaze)
-		me.input.look_floor = down if down != null else World.flat(global_position + gaze * 60.0)
+		var down: Variant = Plane(Vector3.UP, base).intersects_ray(global_position, gaze)
+		var far_off := global_position + gaze * 60.0
+		me.input.look_floor = down if down != null else Vector3(far_off.x, base, far_off.z)
+
+func _near_stairs(at: Vector3) -> bool:
+	for st in world.stairs:
+		if at.y > (st.from - 0.5) * Tuning.STOREY and at.y < (st.from + 1.5) * Tuning.STOREY \
+				and World.plan_dist(at, st.foot(-st.length / 2.0)) < st.length * Tuning.S / 2.0 + DISTANCE + 1.0:
+			return true
+	return false
+
+## Over the player when close, over the middle of the house when far enough up to
+## see all of it.
+func _from_above(at: Vector3, delta: float) -> void:
+	var k := smoothstep(0.0, 1.0, _over)
+	var house := Vector3(Tuning.ROOM_W / 2.0, at.y, Tuning.ROOM_H / 2.0)
+	var want := at.lerp(house, smoothstep(ZOOM_RANGE.x + 6.0, ZOOM_RANGE.y, ZOOM))
+	_above = want if _above == Vector3.INF or _above.distance_to(want) > 14.0 else _above.lerp(want, 1.0 - exp(-9.0 * delta))
+	var tilt := deg_to_rad(16.0)
+	var pos := _above + Vector3(0, cos(tilt), sin(tilt)) * ZOOM
+	var turn := Quaternion(Vector3.RIGHT, -PI / 2.0 + tilt)
+	global_transform = Transform3D(Basis(global_basis.get_rotation_quaternion().slerp(turn, k)), global_position.lerp(pos, k))
+	fov = lerpf(fov, 50.0, k)
+
+## Where the cursor is on this floor. On a gamepad the right stick points, or
+## failing that the way you are going.
+func _pointed_at(me: Player, at: Vector3) -> Vector3:
+	if Binds.on_pad:
+		var stick := me.input.look_stick()
+		var dir := Vector3(stick.x, 0, stick.y).normalized() if stick.length() > 0.05 else me.input.facing()
+		return at + dir * 8.0
+	var hit: Variant = PlayerInput.mouse_on_floor(self, World.feet(at).y)
+	return hit if hit != null else at + me.input.facing() * 8.0
 
 ## Where this player's eyes are, whoever or whatever they are being.
 func _look_out(me: Player, delta: float) -> void:
@@ -305,15 +392,15 @@ func _hide_self(me: Player) -> void:
 			(m as VisualInstance3D).layers = OWN_LAYER
 
 ## Where the reticle meets the floor, or a spot well ahead if it never does.
-func _aim_point(from: Vector3) -> Vector3:
+func _aim_point(from: Vector3, base: float) -> Vector3:
 	var ahead := Basis(Vector3.UP, yaw) * Vector3.FORWARD
 	var dir := -global_transform.basis.z
 	if dir.y < -0.02:
-		var hit := global_position - dir * (global_position.y / dir.y)
-		if World.flat_dist(hit, global_position) < 30.0 \
+		var hit := global_position - dir * ((global_position.y - base) / dir.y)
+		if World.plan_dist(hit, global_position) < 30.0 \
 				and World.flat(hit - from).dot(ahead) > 1.0:
-			return World.flat(hit)
-	return World.flat(from) + ahead * 12.0
+			return hit
+	return from + ahead * 12.0
 
 func _exit_tree() -> void:
 	if follow and DisplayServer.get_name() != "headless":

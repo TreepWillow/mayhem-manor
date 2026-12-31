@@ -5,10 +5,11 @@ extends Node3D
 ## succession rule. Everything else holds a reference to this.
 ##
 ## Third person when the screen is yours, overhead when it is shared (see
-## scripts/camera_rig.gd). The simulation is strictly 2.5D: everything moves
-## on the XZ plane and every logic node's origin sits at y = 0, so a distance
-## check is a flat floor measurement exactly as it was in the 2D build. Height
-## is presentation only -- meshes are lifted, origins are not.
+## scripts/camera_rig.gd). The simulation is 2.5D: everything moves on the floor
+## of its own storey and every logic node's origin sits at that floor's height
+## (0 in a house with one storey), so a distance check is a flat measurement, and
+## things on different storeys are out of each other's reach. Height within a
+## storey is presentation only -- meshes are lifted, origins are not.
 ##
 ## Screen mapping is deliberately identical to the 2D build: +X is right and
 ## +Z is down the screen, so WASD and the mouse read the same way they did.
@@ -67,13 +68,12 @@ var fragment_target := 0
 var _body_fragments: Array = []       # client: the current body's, if we may know
 var front_door := Vector3.ZERO
 
-## Everything solid the floor plan put down, in design units, for the bots' grid.
-var solid_rects: Array[Rect2] = []
-var wall_rects: Array[Rect2] = []
-var doorways: Array = []              # [{rect, vertical}], design units
 var map := {}                         # the floor plan, from scripts/maps.gd
-var rooms: Array = []                 # [{name, rect}]
-var manor: Manor
+var floors: Array[FloorPlan] = []     # bottom to top; most houses have one
+var stairs: Array[Stairs] = []
+var rooms: Array = []                 # [{name, rect, storey}], all floors
+var manors: Array[Manor] = []         # what each floor looks like
+var manor: Manor                      # the first of them
 var env: Environment
 var nav: Nav
 
@@ -157,7 +157,7 @@ func menu_open() -> bool:
 func shake(amount: float, at: Vector3) -> void:
 	if camera == null or viewer() == null or attract:
 		return
-	camera.shake(amount * clampf(1.2 - flat_dist(at, camera.global_position) / 14.0, 0.0, 1.0))
+	camera.shake(amount * clampf(1.2 - at.distance_to(camera.global_position) / 14.0, 0.0, 1.0))
 
 var _was_won := false
 
@@ -170,9 +170,10 @@ func _tick_presentation(delta: float) -> void:
 		var body := me.state == Player.State.BODY
 		var dark := body and dim_left > 0.0       # a Lamp has put its eyes out
 		var k := 1.0 - exp(-(9.0 if dark else 3.0) * delta)
-		env.fog_density = lerpf(env.fog_density, 0.42 if dark else (0.055 if body else 0.012), k)
+		var high := camera.overhead()             # further from everything, so clearer air
+		env.fog_density = lerpf(env.fog_density, (0.10 if high else 0.42) if dark else (0.004 if high else (0.055 if body else 0.012)), k)
 		env.fog_light_energy = lerpf(env.fog_light_energy, 0.15 if dark else 1.0, k)
-		env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.10 if dark else (0.42 if body else 0.72), k)
+		env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.10 if dark else (0.42 if body else 0.72) + (0.35 if high else 0.0), k)
 		env.ambient_light_color = env.ambient_light_color.lerp(
 			Color(0.52, 0.48, 0.70) if body else Color(0.36, 0.62, 0.86), k)
 		env.adjustment_saturation = lerpf(env.adjustment_saturation, 1.14 if body else 0.92, k)
@@ -219,7 +220,7 @@ func incoming_attacks() -> Array:
 			continue
 		var to := flat(host_body.global_position - b.global_position)
 		var along: float = to.dot(b.dir)
-		if along > 0.0 and along < 6.0 and (to - b.dir * along).length() < 0.7:
+		if level(b.global_position, host_body.global_position) and along > 0.0 and along < 6.0 and (to - b.dir * along).length() < 0.7:
 			out.append({"key": "b%d" % b.net_id, "eta": along / Tuning.BOOK_SPEED, "dir": b.dir})
 	return out
 
@@ -279,7 +280,10 @@ func _process(delta: float) -> void:
 	if not attract:
 		Engine.time_scale = Tuning.GAME_SPEED
 	_age_dust(delta)
-	manor.flicker(delta)
+	for m in manors:
+		m.flicker(delta)
+	_awake_for += delta
+	_show_floors()
 	_tick_presentation(delta)
 	if mode() == "fragments":
 		_refresh_fragment_markers()
@@ -319,14 +323,89 @@ func _process(delta: float) -> void:
 # Geometry helpers -- the simulation is flat, so distances ignore height
 # ---------------------------------------------------------------------------
 
-## Distance on the floor plane. Logic origins are all at y = 0 so this is
-## usually the same as distance_to, but measuring flat keeps it true even if
-## something is lifted later.
+## Distance along the floor. Something on another storey is out of reach of
+## everything, so it counts as further away than any house is wide; stairs are
+## near both of the floors they join.
 static func flat_dist(a: Vector3, b: Vector3) -> float:
+	return plan_dist(a, b) + (0.0 if level(a, b) else 100.0)
+
+## The same with no regard for storeys.
+static func plan_dist(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
+## How far that is for a ghost, which goes through floors but not for nothing.
+static func ghost_dist(a: Vector3, b: Vector3) -> float:
+	return plan_dist(a, b) + absf(a.y - b.y) * 0.6
+
+static func level(a: Vector3, b: Vector3) -> bool:
+	return absf(a.y - b.y) < Tuning.STOREY * 0.6
+
+## A direction, or a difference, with the height taken out.
 static func flat(v: Vector3) -> Vector3:
 	return Vector3(v.x, 0.0, v.z)
+
+static func storey_of(y: float) -> int:
+	return maxi(0, floori((y + 0.8) / Tuning.STOREY))
+
+## The floor under `v`, which may be anything up to head height above it.
+static func feet(v: Vector3) -> Vector3:
+	return Vector3(v.x, storey_of(v.y) * Tuning.STOREY, v.z)
+
+## The stairs somebody whose feet are at `p` is standing on, if any.
+func stairs_under(p: Vector3) -> Stairs:
+	for st in stairs:
+		if st.covers(p) and absf(st.height(p) - p.y) < 0.9:
+			return st
+	return null
+
+## `p` with its height put right for what it is standing on.
+func grounded(p: Vector3) -> Vector3:
+	var st := stairs_under(p)
+	return feet(p) if st == null else Vector3(p.x, st.height(p), p.z)
+
+## A place in the plan: Vector2(x, z), or Vector3(x, storey, z) in design units.
+static func spot(v: Variant) -> Vector3:
+	return Vector3(v.x, 0.0, v.y) * Tuning.S if v is Vector2 else Vector3(v.x * Tuning.S, v.y * Tuning.STOREY, v.z * Tuning.S)
+
+# ---------------------------------------------------------------------------
+# Which storeys are worth drawing
+# ---------------------------------------------------------------------------
+
+const SETTLES_IN := 20.0              # longer than any cooldown or timer a thing has
+var _awake_for := 0.0
+
+## The one the camera is on, and those it might see up or down the stairs into.
+## Looking down from above, only the one you are on: the rest would be in the way.
+func _show_floors() -> void:
+	if floors.size() < 2 or camera == null or not camera.is_inside_tree():
+		return
+	var at := camera.global_position
+	var me := viewer()
+	if camera.overhead() and me != null:
+		at = host_body.global_position if me.state == Player.State.BODY else me.global_position
+	var here := clampi(storey_of(at.y), 0, floors.size() - 1)
+	var show := [here]
+	if not camera.overhead():
+		if absf(at.y - here * Tuning.STOREY) > Manor.CEILING or at.y < here * Tuning.STOREY:
+			show.append_array([here - 1, here + 1])            # half-way through a ceiling
+		for st in stairs:
+			if plan_dist(at, st.foot(-st.length / 2.0)) < 13.0:
+				if st.from == here: show.append(here + 1)
+				elif st.from + 1 == here: show.append(here - 1)
+	for f in floors:
+		manors[f.index].root.visible = f.index in show
+	var trodden := storey_of(host_body.global_position.y)
+	for o in objects:
+		if is_instance_valid(o):
+			var s := storey_of(o.position.y)
+			# A ghost still sees the others glowing in there, floors or no floors.
+			o.visible = s in show or (o.occupant != null and not viewer_is_body())
+			# Nothing has to be kept moving where nobody is, once it has settled.
+			if o.visible or s == trodden or o.occupant != null or o.haunter != null or o is ObjMirror:
+				o.stirred = _awake_for
+				o.set_process(true)
+			elif _awake_for - o.stirred > SETTLES_IN:
+				o.set_process(false)
 
 # ---------------------------------------------------------------------------
 # Time scaling -- the Clock's aura slows everything inside it
@@ -459,6 +538,9 @@ func _on_host_gone(reason: String) -> void:
 ## otherwise `objects` keeps a dangling entry and the next ghost to press
 ## possess walks into a freed instance.
 func forget_object(o: Possessable) -> void:
+	_wrecked.append(o.net_index)
+	for n in _news:
+		n.erase(o.net_index)
 	objects.erase(o)
 	if o is ObjClock:
 		_clocks.erase(o)
@@ -472,7 +554,7 @@ var stat_role := {}                   # and which Ghost Role was behind it
 
 func room_at(pos: Vector3) -> String:
 	for r in rooms:
-		if (r.rect as Rect2).grow(12.0).has_point(Vector2(pos.x, pos.z) / Tuning.S):
+		if r.storey == storey_of(pos.y) and (r.rect as Rect2).grow(12.0).has_point(Vector2(pos.x, pos.z) / Tuning.S):
 			return r.name
 	return ""
 
@@ -515,9 +597,9 @@ func spawn_dust(pos: Vector3) -> void:
 	var puff := MeshInstance3D.new()
 	puff.mesh = _dust_mesh
 	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	puff.position = Vector3(pos.x + randf_range(-0.12, 0.12), 0.22, pos.z + randf_range(-0.12, 0.12))
+	puff.position = Vector3(pos.x + randf_range(-0.12, 0.12), pos.y + 0.22, pos.z + randf_range(-0.12, 0.12))
 	add_child(puff)
-	_dust.append({"node": puff, "t": Tuning.DUST_LIFETIME, "pos": flat(pos)})
+	_dust.append({"node": puff, "t": Tuning.DUST_LIFETIME, "pos": pos})
 
 static var _dust_mesh: QuadMesh
 
@@ -535,7 +617,19 @@ func _age_dust(delta: float) -> void:
 		var a: float = clampf(d.t / Tuning.DUST_LIFETIME, 0.0, 1.0)
 		node.scale = Vector3.ONE * (0.35 + 0.65 * (1.0 - a))
 		node.position.y += delta * 0.25
+		node.visible = body_may_see(d.pos)
 		node.set_instance_shader_parameter("tone", Color(0.62, 0.60, 0.68, a * 0.34))
+
+## The roof coming off must not tell the body what is going on in the next room.
+## In any other view the walls are there to do this.
+func body_may_see(at: Vector3, clear_of := 0.0) -> bool:
+	if not viewer_is_body() or camera == null or not camera.overhead():
+		return true
+	var from := host_body.global_position
+	var to := flat(from - at)
+	if to.length() < clear_of + 0.6:
+		return level(from, at)
+	return open_between(from, at + to.normalized() * clear_of)
 
 func book_landed(at: Vector3, kind := Book.BOOK) -> void:
 	if kind == Book.PLATE or kind == Book.KNIFE:
@@ -596,10 +690,13 @@ func _broadcast() -> void:
 	for i in range(_books.size() - 1, -1, -1):
 		if not is_instance_valid(_books[i]):
 			_books.remove_at(i)
+	_news_beat += 1
+	_broadcasting = true
 	for id in Net.players:
 		if id == Net.SERVER_ID:
 			continue
 		Net.send_snapshot(id, _snapshot_for(id))
+	_broadcasting = false
 	pending_dust.clear()
 
 ## Build the snapshot this one client is allowed to have.
@@ -619,35 +716,26 @@ func _snapshot_for(peer: int) -> Dictionary:
 	for p in players:
 		var hide := peer_is_body and p.state != Player.State.BODY and p.power.manifest <= 0.0
 		var x := NAN
+		var y := NAN
 		var z := NAN
 		if not hide:
 			x = p.global_position.x
+			y = p.global_position.y
 			z = p.global_position.z
 		ps.append([p.index, int(p.state), p.sanity, x, z, p.damage_dealt, p.body_time,
-			p.fragments_held, p.power.manifest])
+			p.fragments_held, p.power.manifest, y])
 
-	var os := []
-	for o in objects:
-		if not is_instance_valid(o):
-			continue
-		var occ := -1
-		if o.occupant != null:
-			# The body is told something is in there, never who.
-			occ = -2 if peer_is_body else o.occupant.index
-		var row := [o.net_index, occ, o.net_state()]
-		if o.haunter != null:
-			row.append_array([-1 if peer_is_body else o.haunter.index, o.sprung])
-		os.append(row)
+	var os := _news_of_objects(peer, peer_is_body)
 
 	var ks := []
 	for b in _books:
 		if is_instance_valid(b):
 			ks.append([b.net_id, b.global_position.x, b.global_position.z,
-				atan2(b.dir.x, b.dir.z), b.kind])
+				atan2(b.dir.x, b.dir.z), b.kind, b.global_position.y])
 
 	var ds := []
 	for d in pending_dust:
-		ds.append([d.x, d.z])
+		ds.append([d.x, d.z, d.y])
 
 	# The body is told about a clone only once it has risen to strike.
 	var cs := []
@@ -663,14 +751,14 @@ func _snapshot_for(peer: int) -> Dictionary:
 		var owner := _player_for_peer(peer)
 		if owner != null:
 			for f in fragments.get(owner.index, []):
-				fs.append([f.x, f.z])
+				fs.append([f.x, f.z, f.y])
 
 	# Ghosts also see the fragments the BODY is after: that is what lets them get
 	# ahead of it (ai/notes/Vision and Information.md).
 	var bfs := []
 	if mode() == "fragments" and not peer_is_body and current_body_player != null:
 		for f in fragments.get(current_body_player.index, []):
-			bfs.append([f.x, f.z])
+			bfs.append([f.x, f.z, f.y])
 
 	var body_idx := -1
 	if current_body_player != null:
@@ -681,12 +769,58 @@ func _snapshot_for(peer: int) -> Dictionary:
 
 	return {
 		"b": [host_body.global_position.x, host_body.global_position.z,
-			body_idx, host_body.invulnerable(), host_body.dodge_cooldown()],
-		"p": ps, "o": os, "k": ks, "d": ds, "w": win_idx,
+			body_idx, host_body.invulnerable(), host_body.dodge_cooldown(), host_body.global_position.y],
+		"p": ps, "o": os, "x": _wrecked, "k": ks, "d": ds, "w": win_idx,
 		"f": fs, "ft": fragment_target, "bf": bfs, "fr": recalling, "dm": dim_left, "m": Net.config.match,
 		"t": NetView.now(), "ack": [mine.net_ack, NetView.now() - mine.net_ack_at] if mine != null else [0, 0.0],
 		"c": cs, "a": mine.power.net_state() if mine != null else [],
 	}
+
+## Most furniture is doing nothing most of the time, and a big house has a great
+## deal of it, so a guest is told about a thing for half a second after it changes
+## (long enough to outlast lost packets) and otherwise only now and then.
+const NEWS_MS := 500.0
+const REMIND_EVERY := 15
+
+var _wrecked := []                    # net_index of everything destroyed so far
+var _news := [{}, {}]                 # as a ghost hears it, as the body does: net_index -> [row, changed at]
+var _news_beat := 0
+var _news_fresh := [-1, -1]
+var _hears_as := {}                   # peer -> [as the body?, since when]
+
+func _news_of_objects(peer: int, as_body: bool) -> Array:
+	var ms := NetView.now()
+	var news: Dictionary = _news[int(as_body)]
+	if _news_fresh[int(as_body)] != _news_beat or not _broadcasting:
+		_news_fresh[int(as_body)] = _news_beat
+		for o in objects:
+			if not is_instance_valid(o):
+				continue
+			var occ := -1
+			if o.occupant != null:
+				# The body is told something is in there, never who.
+				occ = -2 if as_body else o.occupant.index
+			var row := [o.net_index, occ, o.net_state()]
+			if o.haunter != null:
+				row.append_array([-1 if as_body else o.haunter.index, o.sprung])
+			if not news.has(o.net_index):
+				news[o.net_index] = [row, ms - NEWS_MS]       # not news, just new to us
+			elif news[o.net_index][0] != row:
+				news[o.net_index] = [row, ms]
+	if not _hears_as.has(peer) or _hears_as[peer][0] != as_body:
+		_hears_as[peer] = [as_body, ms]
+	var all: bool = ms - _hears_as[peer][1] < NEWS_MS
+	var out := []
+	for i in news:
+		var row: Array = news[i][0]
+		# Somebody new to all this gets it a quarter at a time, what matters first,
+		# or it would not fit in one packet.
+		var fresh: bool = all and (row[1] != -1 or row.size() > 3 or (i + _news_beat) % 4 == 0)
+		if fresh or ms - news[i][1] < NEWS_MS or (i + _news_beat) % REMIND_EVERY == 0:
+			out.append(row)
+	return out
+
+var _broadcasting := false
 
 func _player_for_peer(peer: int) -> Player:
 	for p in players:
@@ -715,18 +849,16 @@ func apply_snapshot(s: Dictionary) -> void:
 		p.sanity = e[2]
 		p.net_hidden = is_nan(e[3])
 		if not p.net_hidden and not p.leads_itself():
-			p.global_position = Vector3(e[3], 0.0, e[4])
+			p.global_position = Vector3(e[3], e[9], e[4])
 		p.damage_dealt = e[5]
 		p.body_time = e[6]
 		p.fragments_held = e[7]
 		p.power.manifest = e[8]
 
-	var seen := {}
 	for e in s.o:
 		var o = _by_net_index.get(e[0])
 		if o == null or not is_instance_valid(o):
 			continue
-		seen[e[0]] = true
 		var occ: int = e[1]
 		o.net_anonymous = occ == -2
 		o.occupant = _player_at(occ)
@@ -734,10 +866,9 @@ func apply_snapshot(s: Dictionary) -> void:
 		o.net_armed = e.size() > 3
 		o.haunter = _player_at(e[3]) if o.net_armed else null
 		o.sprung = o.net_armed and e[4]
-	# Anything the host has stopped sending has been destroyed.
-	for idx in _by_net_index.keys():
-		var o = _by_net_index[idx]
-		if is_instance_valid(o) and not seen.has(idx):
+	for idx in s.x:
+		var o = _by_net_index.get(idx)
+		if o != null and is_instance_valid(o) and not o.is_queued_for_deletion():
 			o.destroy()
 
 	fragment_target = s.get("ft", 0)
@@ -745,18 +876,18 @@ func apply_snapshot(s: Dictionary) -> void:
 	if me != null:
 		var mine: Array = []
 		for e in s.get("f", []):
-			mine.append(Vector3(e[0], 0.0, e[1]))
+			mine.append(Vector3(e[0], e[2], e[1]))
 		fragments[me.index] = mine
 		if not s.a.is_empty():
 			me.power.apply_net(s.a)
 	_apply_clones(s.c)
 	_body_fragments.clear()
 	for e in s.get("bf", []):
-		_body_fragments.append(Vector3(e[0], 0.0, e[1]))
+		_body_fragments.append(Vector3(e[0], e[2], e[1]))
 
 	_apply_books(s.k)
 	for d in s.d:
-		spawn_dust(Vector3(d[0], 0.0, d[1]))
+		spawn_dust(Vector3(d[0], d[2], d[1]))
 	dim_left = s.get("dm", 0.0)
 	recalling = s.get("fr", 0.0)
 	winner = _player_at(s.w)
@@ -764,11 +895,11 @@ func apply_snapshot(s: Dictionary) -> void:
 ## Part-way from the snapshot on screen to the next one.
 func blend_snapshots(a: Dictionary, b: Dictionary, f: float) -> void:
 	if not host_body.leads_itself():
-		host_body.global_position = NetView.between(a.b[0], a.b[1], b.b[0], b.b[1], f)
+		host_body.global_position = NetView.between(a.b[0], a.b[1], b.b[0], b.b[1], f, a.b[5], b.b[5])
 	for i in mini(a.p.size(), b.p.size()):
 		var p := _player_at(a.p[i][0])
 		if p != null and not is_nan(a.p[i][3]) and not p.leads_itself():
-			p.global_position = NetView.between(a.p[i][3], a.p[i][4], b.p[i][3], b.p[i][4], f)
+			p.global_position = NetView.between(a.p[i][3], a.p[i][4], b.p[i][3], b.p[i][4], f, a.p[i][9], b.p[i][9])
 	for r in a.o:
 		var o = _by_net_index.get(r[0])
 		if o != null and is_instance_valid(o) and b.rows.has(r[0]):
@@ -779,12 +910,12 @@ func blend_snapshots(a: Dictionary, b: Dictionary, f: float) -> void:
 			continue
 		for q in b.k:
 			if q[0] == e[0]:
-				node.position = NetView.between(e[1], e[2], q[1], q[2], f) + Vector3(0, Tuning.PROJECTILE_Y, 0)
+				node.position = NetView.between(e[1], e[2], q[1], q[2], f, e[5], q[5])
 	for e in a.c:
 		if clones.has(e[0]):
 			for q in b.c:
 				if q[0] == e[0]:
-					clones[e[0]].position = NetView.between(e[1], e[2], q[1], q[2], f)
+					clones[e[0]].position = NetView.between(e[1], e[2], q[1], q[2], f, e[5], q[5])
 
 func _player_at(idx: int) -> Player:
 	if idx < 0 or idx >= players.size():
@@ -796,7 +927,7 @@ func _apply_clones(list: Array) -> void:
 	for e in list:
 		seen[e[0]] = true
 		if not clones.has(e[0]):
-			_add_clone(e[0], _player_at(e[3]), Vector3(e[1], 0, e[2]))
+			_add_clone(e[0], _player_at(e[3]), Vector3(e[1], e[5], e[2]))
 		clones[e[0]].apply_net(e)
 	for id in clones.keys():
 		if not seen.has(id):
@@ -815,9 +946,8 @@ func _apply_books(list: Array) -> void:
 			node = Book.make_model(Vector3(sin(e[3]), 0, cos(e[3])), e[4])
 			node.set_meta("kind", e[4])
 			add_child(node)
-			node.position = Vector3(e[1], Tuning.PROJECTILE_Y, e[2])
 			_client_books[id] = node
-		node.position = Vector3(e[1], Tuning.PROJECTILE_Y, e[2])
+		node.position = Vector3(e[1], e[5], e[2])
 	for id in _client_books.keys():
 		if not seen.has(id):
 			var n = _client_books[id]
@@ -861,7 +991,7 @@ func _build_environment() -> void:
 ## Rects are in design units (the 2D build's pixel space) because the layout
 ## reads better that way; the conversion to metres happens here, once.
 func _add_wall(r: Rect2) -> void:
-	wall_rects.append(r)
+	_at.walls.append(r)
 	_add_block(r, Tuning.WALL_HEIGHT)
 
 ## Manor furniture: solid, but not a wall.
@@ -874,17 +1004,17 @@ func _add_wall(r: Rect2) -> void:
 ## `id` names the model scripts/manor.gd puts in this footprint.
 func _add_furniture(r: Rect2, height: float, id: String) -> void:
 	_add_block(r, height)
-	manor.furnish(id, r)
+	manors[_at.index].furnish(id, r)
 
 func _add_block(r: Rect2, height: float) -> void:
-	solid_rects.append(r)
+	_at.solids.append(r)
 	var centre_du := r.position + r.size / 2.0
 	var size := Vector3(r.size.x * Tuning.S, height, r.size.y * Tuning.S)
 
 	var sb := StaticBody3D.new()
 	sb.collision_layer = 2
 	sb.collision_mask = 0
-	sb.position = Vector3(centre_du.x * Tuning.S, 0.0, centre_du.y * Tuning.S)
+	sb.position = Vector3(centre_du.x * Tuning.S, _at.base, centre_du.y * Tuning.S)
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -912,14 +1042,14 @@ static func _solid_runs(from: float, to: float, gaps: Array) -> Array:
 ## A wall running east-west at `z`, with doorway gaps given as x spans.
 func _wall_h(z: float, from_x: float, to_x: float, gaps: Array = []) -> void:
 	for g in gaps:
-		doorways.append({"rect": Rect2(g.x, z, g.y - g.x, Tuning.WALL_DU), "vertical": false})
+		_at.doorways.append({"rect": Rect2(g.x, z, g.y - g.x, Tuning.WALL_DU), "vertical": false})
 	for run in _solid_runs(from_x, to_x, gaps):
 		_add_wall(Rect2(run.x, z, run.y - run.x, Tuning.WALL_DU))
 
 ## A wall running north-south at `x`, with doorway gaps given as z spans.
 func _wall_v(x: float, from_z: float, to_z: float, gaps: Array = []) -> void:
 	for g in gaps:
-		doorways.append({"rect": Rect2(x, g.x, Tuning.WALL_DU, g.y - g.x), "vertical": true})
+		_at.doorways.append({"rect": Rect2(x, g.x, Tuning.WALL_DU, g.y - g.x), "vertical": true})
 	for run in _solid_runs(from_z, to_z, gaps):
 		_add_wall(Rect2(x, run.x, Tuning.WALL_DU, run.y - run.x))
 
@@ -934,8 +1064,40 @@ func map_id() -> String:
 
 func _build_room() -> void:
 	map = Maps.get_map(map_id())
-	rooms = map.rooms
-	manor = Manor.new(self)
+	for q in map.get("stairs", []):
+		stairs.append(Stairs.new(q))
+	for q in Maps.storeys(map):
+		var f := FloorPlan.new()
+		f.index = floors.size()
+		f.base = f.index * Tuning.STOREY
+		f.plan = q
+		for r in q.rooms:
+			var room: Dictionary = r.duplicate()
+			room["storey"] = f.index
+			f.rooms.append(room)
+		for st in stairs:
+			if st.from == f.index: f.open_above.append(st.rect)
+			elif st.from + 1 == f.index: f.holes.append(st.rect)
+		f.solids.append_array(f.holes + f.open_above)
+		floors.append(f)
+		rooms.append_array(f.rooms)
+		manors.append(Manor.new(self, f))
+	manor = manors[0]
+	for f in floors:
+		_build_floor(f)
+	for st in stairs:
+		st.build(self)
+	if not Settings.FANCY_LIGHT:
+		set_shadows(false)
+
+func set_shadows(on: bool) -> void:
+	for m in manors:
+		m.set_shadows(on)
+
+var _at: FloorPlan                    # the storey being built
+
+func _build_floor(f: FloorPlan) -> void:
+	_at = f
 	var W := Tuning.ROOM_W_DU
 	var H := Tuning.ROOM_H_DU
 	var t := Tuning.WALL_DU
@@ -943,17 +1105,34 @@ func _build_room() -> void:
 	_add_wall(Rect2(0, H - t, W, t))
 	_add_wall(Rect2(0, 0, t, H))
 	_add_wall(Rect2(W - t, 0, t, H))
-	for q in map.walls_h:
+	for q in f.plan.walls_h:
 		_wall_h(q[0], q[1], q[2], q[3])
-	for q in map.walls_v:
+	for q in f.plan.walls_v:
 		_wall_v(q[0], q[1], q[2], q[3])
 	# Static pieces decide where the body is allowed to walk, which is what puts
 	# it inside the reach of the things that are possessable.
-	for q in map.furniture:
+	for q in f.plan.furniture:
 		_add_furniture(q[0], q[1], q[2])
-	manor.build()
-	if not Settings.FANCY_LIGHT:
-		manor.set_shadows(false)
+	manors[f.index].build()
+	if f.index > 0:
+		_slab(f)
+
+## The floor of an upper storey, which is the ceiling of the one below. Nobody
+## walks on it, but cameras and attacks stop at it.
+func _slab(f: FloorPlan) -> void:
+	var thick := Tuning.STOREY - Tuning.WALL_HEIGHT
+	for r in FloorPlan.minus(Rect2(0, 0, Tuning.ROOM_W_DU, Tuning.ROOM_H_DU), f.holes):
+		var sb := StaticBody3D.new()
+		sb.collision_layer = Stairs.SLAB
+		sb.collision_mask = 0
+		var c: Vector2 = r.get_center() * Tuning.S
+		sb.position = Vector3(c.x, f.base - thick / 2.0, c.y)
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(r.size.x * Tuning.S, thick, r.size.y * Tuning.S)
+		cs.shape = box
+		sb.add_child(cs)
+		add_child(sb)
 
 static func make_object(kind: String) -> Possessable:
 	match kind:
@@ -976,18 +1155,19 @@ static func make_object(kind: String) -> Possessable:
 	return null
 
 func _build_objects() -> void:
-	for d in map.objects:
-		var o := make_object(d[0])
-		o.yaw = deg_to_rad(d[3]) if d.size() > 3 else 0.0
-		o.extra = d[4] if d.size() > 4 else ""
-		o.setup(self, Vector3(d[1], 0.0, d[2]) * Tuning.S)
-		if o is ObjClock:
-			_clocks.append(o)
-		_enlist(o)
-	for d in map.doors:
-		var dr := ObjDoor.new()
-		dr.setup_door(self, Vector3(d[0], 0.0, d[1]) * Tuning.S, d[2], d[3])
-		_enlist(dr)
+	for f in floors:
+		for d in f.plan.objects:
+			var o := make_object(d[0])
+			o.yaw = deg_to_rad(d[3]) if d.size() > 3 else 0.0
+			o.extra = d[4] if d.size() > 4 else ""
+			o.setup(self, spot(Vector3(d[1], f.index, d[2])))
+			if o is ObjClock:
+				_clocks.append(o)
+			_enlist(o)
+		for d in f.plan.doors:
+			var dr := ObjDoor.new()
+			dr.setup_door(self, spot(Vector3(d[0], f.index, d[1])), d[2], d[3])
+			_enlist(dr)
 
 func _enlist(o: Possessable) -> void:
 	o.net_index = objects.size()
@@ -1003,9 +1183,10 @@ func _enlist(o: Possessable) -> void:
 func push_out(p: Vector3, r: float) -> Vector3:
 	var q := Vector2(p.x, p.z) / Tuning.S
 	var rad := r / Tuning.S
-	var blocks: Array = solid_rects.duplicate()
+	var storey := clampi(storey_of(p.y), 0, floors.size() - 1)
+	var blocks: Array = floors[storey].solids.duplicate()
 	for o in objects:
-		if is_instance_valid(o) and o is ObjDoor and not (o as ObjDoor).open:
+		if is_instance_valid(o) and o is ObjDoor and storey_of(o.position.y) == storey and not (o as ObjDoor).open:
 			blocks.append((o as ObjDoor).leaf_rect())
 	for pass_ in 2:
 		for b in blocks:
@@ -1022,15 +1203,17 @@ func push_out(p: Vector3, r: float) -> Vector3:
 					1: q.x = b.end.x + rad
 					2: q.y = b.position.y - rad
 					3: q.y = b.end.y + rad
-	return Vector3(q.x, 0.0, q.y) * Tuning.S
+	return Vector3(q.x * Tuning.S, p.y, q.y * Tuning.S)
 
 ## Nothing solid between two spots at chest height. Glass, flame and shockwaves
 ## do not go through walls.
 func open_between(a: Vector3, b: Vector3) -> bool:
 	# Just above a metre: at exactly one, the ray skims the top of the piano it
 	# starts from and never gets out.
+	if not level(a, b):
+		return false
 	var up := Vector3(0, 1.15, 0)
-	var q := PhysicsRayQueryParameters3D.create(flat(a) + up, flat(b) + up, 2)
+	var q := PhysicsRayQueryParameters3D.create(a + up, b + up, 2 | Stairs.SLAB)
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 ## Seconds before a mirror or painting will take the body again, so it is not
@@ -1039,7 +1222,7 @@ var warp_cd := 0.0
 
 func warp_body(to: Vector3) -> void:
 	warp_cd = 1.6
-	host_body.global_position = nav.nearest_open(flat(to))
+	host_body.global_position = nav.nearest_open(feet(to))
 	host_body.velocity = Vector3.ZERO
 
 ## The Lamp's doing: how long the body can barely see for.
@@ -1051,8 +1234,7 @@ var forced_devices: Array[int] = []
 
 ## One ghost per corner of the house, so nobody starts on top of anyone else.
 func _spawn(i: int) -> Vector3:
-	var v: Vector2 = map.spawns[i % map.spawns.size()]
-	return Vector3(v.x, 0.0, v.y) * Tuning.S
+	return spot(map.spawns[i % map.spawns.size()])
 
 func _build_players() -> void:
 	if Net.is_online:
@@ -1144,7 +1326,7 @@ func _build_online_players() -> void:
 func _build_body() -> void:
 	host_body = HostBody.new()
 	host_body.setup(self)
-	host_body.position = Vector3(map.body.x, 0.0, map.body.y) * Tuning.S
+	host_body.position = spot(map.body)
 	add_child(host_body)
 
 func _build_camera() -> void:
@@ -1194,7 +1376,7 @@ func _place_fragments() -> void:
 		var spots: Array = []
 		for i in mini(fragment_target, pool.size()):
 			# Snapped to open floor: a corner can have a sofa in it.
-			spots.append(nav.nearest_open(_fragment_spot(pool[i].rect)))
+			spots.append(nav.nearest_open(_fragment_spot(pool[i].rect) + Vector3(0, pool[i].storey * Tuning.STOREY, 0)))
 		fragments[p.index] = spots
 
 ## A walkable spot in a room. The layout deliberately puts furniture in the
@@ -1249,7 +1431,10 @@ func fragments_for_local() -> Array:
 	return fragments.get(me.index, []) if me == current_body_player else _body_fragments
 
 func _build_front_door() -> void:
-	front_door = flat(manor.on_wall(map.front[0], map.front[1], map.front[2]) * Vector3(0, 0, 0.35))
+	for f in floors:
+		if f.plan.has("front"):
+			var d: Array = f.plan.front
+			front_door = manors[f.index].on_wall(d[0], d[1], d[2]) * Vector3(0, 0, 0.35) + Vector3(0, f.base, 0)
 
 ## Markers for the fragments this screen is allowed to see. Rebuilt each frame
 ## rather than tracked, because online the set arrives in snapshots.

@@ -57,6 +57,9 @@ func _walk_ended() -> void:
 
 ## The bots' half of walking: straight at where the body is about to be.
 func _chase(bot: BotInput, lead := 0.35) -> void:
+	if not World.level(body().global_position, global_position):
+		bot._move = Vector3.ZERO
+		return
 	var to := World.flat(body().global_position + bot._body_velocity() * lead - global_position)
 	bot._move = to.normalized() if to.length() > 0.5 else Vector3.ZERO
 
@@ -64,10 +67,10 @@ func net_state() -> Array:
 	return [position.x, position.z, _walk, _cd, _face] + _net_extra()
 
 func blend_net(a: Array, b: Array, f: float) -> void:
-	_net_at = NetView.between(a[0], a[1], b[0], b[1], f)
+	_net_at = NetView.between(a[0], a[1], b[0], b[1], f, position.y, position.y)
 
 func apply_net(s: Array) -> void:
-	_net_at = Vector3(s[0], 0, s[1])
+	_net_at = Vector3(s[0], position.y, s[1])
 	_walk = s[2]
 	_cd = s[3]
 	_face = s[4]

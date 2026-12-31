@@ -15,7 +15,8 @@ status: derived
 
 ## Structure
 
-The manor is **one connected floor** containing:
+The manor is **one connected floor** (one map, the Great House, has four: see
+[[Implementation Status]]) containing:
 
 - Rooms
 - Hallways
@@ -82,6 +83,6 @@ and Paintings. All of them are breakable by the body running into them repeatedl
 ## Future expansion
 
 - Teleporting hallways
-- Additional floors
+- ~~Additional floors~~ built, as the Great House
 
 Related: [[Object System]], [[Development Roadmap]]

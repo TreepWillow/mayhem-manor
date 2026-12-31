@@ -54,14 +54,16 @@ var _shown_haunt := Color(0, 0, 0, 0)
 var _shown_charge := 0.0
 var _through := false
 
+var stirred := 0.0              # when it last had a reason to move; see World._show_floors
+
 func setup(p_world: World, pos: Vector3) -> void:
 	world = p_world
-	position = World.flat(pos)
+	position = pos
 
 func _ready() -> void:
 	_build_visual()
 	if not _eyes.is_empty():
-		_eye_height = _eyes[0].global_position.y
+		_eye_height = _eyes[0].global_position.y - global_position.y
 	# The "Haunted"-tier tell: a ring on the floor says something is wrong with
 	# this object, and its colour says who -- but only once they act.
 	_halo = Vis.ring(radius + 0.10, radius + 0.22, Color(1, 1, 1, 0.55))
@@ -300,7 +302,7 @@ var eye_out := 0.0
 var _eye_height := -1.0
 
 func eye_point() -> Vector3:
-	return World.flat(anchor()) + faces() * eye_out + Vector3(0, maxf(_eye_height, 0.4), 0)
+	return World.feet(anchor()) + faces() * eye_out + Vector3(0, maxf(_eye_height, 0.4), 0)
 
 func faces() -> Vector3:
 	return Vector3(sin(yaw), 0, cos(yaw))
@@ -337,13 +339,14 @@ func update_common(note := "", charge := 0.0) -> void:
 		if haunted:
 			Sfx.at("creak", global_position, -4.0)
 			Fx.burst(world, global_position + Vector3(0, 0.9, 0), col, 18, 2.0, 0.16, 0.7, 1.5)
-	_halo.visible = haunted
+	var seen := haunted and world.body_may_see(global_position, radius + 0.5)
+	_halo.visible = seen
 	if haunted:
 		Vis.set_color(_halo, Color(col.r, col.g, col.b, 0.5))
 	# Offered: the thing you would climb into if you pressed the button now.
 	var me := world.viewer()
 	var offered: bool = me != null and world.offered == self
-	var want := Color(col.r, col.g, col.b, 0.75 if occupant_known() else 0.45) if haunted \
+	var want := Color(col.r, col.g, col.b, 0.75 if occupant_known() else 0.45) if seen \
 		else (Color(1.0, 0.92, 0.7, 0.55) if offered else Color(0, 0, 0, 0))
 	if want != _shown_haunt or absf(charge - _shown_charge) > 0.01:
 		_shown_haunt = want
@@ -362,7 +365,7 @@ func update_common(note := "", charge := 0.0) -> void:
 	if set_ and not _was_armed and not world.viewer_is_body():
 		Sfx.at("haunt", global_position, -3.0)
 	_was_armed = set_
-	if set_:
+	if set_ and world.body_may_see(global_position, radius + 0.5):
 		_wisp -= get_process_delta_time()
 		if _wisp <= 0.0:
 			_wisp = 0.12
@@ -370,7 +373,7 @@ func update_common(note := "", charge := 0.0) -> void:
 			var a := randf() * TAU
 			Fx.burst(world, anchor() + Vector3(cos(a) * radius, randf_range(0.2, 1.1), sin(a) * radius), Color(tone.r, tone.g, tone.b, 0.8), 2, 0.5, 0.15, 1.1, 0.9)
 	for e in _eyes:
-		e.visible = haunted
+		e.visible = seen
 		if haunted:
 			var m := e.material_override as StandardMaterial3D
 			m.albedo_color = col.lerp(Color.WHITE, 0.45) * (2.2 + charge * 3.0)

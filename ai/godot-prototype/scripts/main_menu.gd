@@ -230,6 +230,8 @@ func _field(label: String, control: Control) -> HBoxContainer:
 
 func _on_shared() -> void:
 	Match.style = "local"
+	if Maps.storeys(Maps.get_map(Match.map)).size() > 1:      # one camera cannot look down on four floors
+		Match.map = "manor"
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 ## A match nobody is playing, drifting by behind the title.

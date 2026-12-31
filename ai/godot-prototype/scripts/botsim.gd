@@ -6,7 +6,9 @@ extends Node
 ##   godot --headless --fixed-fps 60 --path . scenes/botsim.tscn
 ##
 ## SIM_MATCHES (6), SIM_BOTS (4), SIM_SKILL (0-2, 1), SIM_MODE (koth|fragments),
-## SIM_MAP (manor|nursery|cellars), SIM_MOVE (movement speed)
+## SIM_MAP (manor|nursery|cellars|great), SIM_MOVE (movement speed)
+##
+## SIM_WIN: seconds of holding the body to win, for shorter matches
 ##
 ## SIM_JSON=1 adds a line of totals for tools/balance.py to add up.
 ##
@@ -26,6 +28,7 @@ func _ready() -> void:
 	Match.mode = _env("SIM_MODE", "koth")
 	Match.map = _env("SIM_MAP", "manor")
 	Tuning.MOVE_SPEED = float(_env("SIM_MOVE", str(Tuning.MOVE_SPEED)))
+	Tuning.WIN_BODY_SECONDS = float(_env("SIM_WIN", str(Tuning.WIN_BODY_SECONDS)))
 	var matches := int(_env("SIM_MATCHES", "6"))
 	var stuck := 0
 	var lengths: Array = []

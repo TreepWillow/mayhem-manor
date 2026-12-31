@@ -95,7 +95,7 @@ func _key(at: Vector2, key: Variant, what: String, live := true) -> float:
 
 ## Offered with the other hints, until those have been read.
 func _view_key() -> Array:
-	return [[Binds.prompt("view"), "Third person" if CameraRig.FIRST_PERSON else "First person", true]] if _help > 0.0 else []
+	return [[Binds.prompt("view"), CameraRig.VIEWS[(CameraRig.view_now() + 1) % 3], true]] if _help > 0.0 else []
 
 ## A centred row of [key, what, live].
 func _keys(y: float, items: Array) -> void:
@@ -225,6 +225,8 @@ func _draw_log() -> void:
 
 func _draw_verbs(me: Player) -> void:
 	var c := _panel.size / 2.0
+	if world.camera.overhead() and not Binds.on_pad:
+		c = _panel.get_local_mouse_position()
 	var y := _panel.size.y - 58.0
 	match me.state:
 		Player.State.BODY:
@@ -259,6 +261,10 @@ func _draw_verbs(me: Player) -> void:
 			var items := [[Binds.move_name("p1"), "Drift" if not near is ObjMirror else "Into the glass to travel", true], [Binds.prompt("run"), "Rush (leaves dust)" if me.ghost_role_id != "shade" or me.haunting_too_close() else "Rush", true]]
 			if near != null:
 				items.push_front([Binds.prompt("confirm"), "Possess the %s" % near.display_name.to_lower(), true])
+			if world.floors.size() > 1:
+				var on := World.storey_of(me.global_position.y)
+				items.append([Binds.prompt("rise"), "Up", on + 1 < world.floors.size()])
+				items.append([Binds.prompt("sink"), "Down", on > 0])
 			for slot in 2:
 				if me.power.has(slot):
 					items.append([Binds.prompt(["primary", "secondary"][slot]), me.power.hint(slot), me.power.ready(slot)])
@@ -294,12 +300,17 @@ func _draw_markers(me: Player) -> void:
 	if me.state != Player.State.BODY and world.current_body_player != null:
 		var hb := world.host_body
 		_pin(hb.smooth_position() + Vector3(0, 2.3, 0), world.current_body_player.color,
-			"%dm" % int(World.flat_dist(me.global_position, hb.global_position)), false)
+			"%dm%s" % [int(World.plan_dist(me.global_position, hb.global_position)), _way_up(hb.global_position, me)], false)
 	if world.mode() == "fragments":
 		for f in world.fragments_for_local():
-			_pin((f as Vector3) + Vector3(0, 1.5, 0), GILT, "", me.state != Player.State.BODY)
+			_pin((f as Vector3) + Vector3(0, 1.5, 0), GILT, _way_up(f, me).trim_prefix(", "), me.state != Player.State.BODY)
 		if world.fragments_for_local().is_empty() and me.state == Player.State.BODY:
-			_pin(world.front_door + Vector3(0, 2.0, 0), Color(1.0, 0.9, 0.6), "Front door", false)
+			_pin(world.front_door + Vector3(0, 2.0, 0), Color(1.0, 0.9, 0.6), "Front door" + _way_up(world.front_door, me), false)
+
+## Which floor something is on, if it is not this one.
+func _way_up(at: Vector3, me: Player) -> String:
+	var by := World.storey_of(at.y) - World.storey_of(me.global_position.y)
+	return "" if by == 0 else (", upstairs" if by > 0 else ", downstairs")
 
 func _pin(at: Vector3, col: Color, text: String, faint: bool) -> void:
 	var cam := world.camera
@@ -336,44 +347,90 @@ func _draw_plan(me: Player) -> void:
 	var here := world.host_body.global_position if me.state == Player.State.BODY else me.global_position
 	var room := world.room_at(here)
 	_text(o + Vector2(3, -7), room if not room.is_empty() else "Between the walls", 13, GILT, Ui.head_font())
-	for r in world.rooms:
+	var here_on := clampi(World.storey_of(here.y), 0, world.floors.size() - 1)
+	var floor_ := world.floors[here_on]
+	var ghost := me.state != Player.State.BODY
+	if world.floors.size() > 1:
+		var name_ := floor_.label()
+		_text(o + Vector2(size.x - _width(name_, 12) - 3, -7), name_, 12, PAPER)
+		_draw_storeys(o + Vector2(-19, 0), size.y, here_on, ghost)
+	# Things on other floors are drawn faint, with an arrow the way to them.
+	var dot := func(p: Vector3, r: float, col: Color) -> void:
+		var by := World.storey_of(p.y) - here_on
+		var q: Vector2 = to.call(p)
+		if by == 0:
+			_panel.draw_circle(q, r, col)
+			return
+		var v := Vector2(0, -r - 1.5) * signf(by)
+		_panel.draw_colored_polygon(PackedVector2Array([q + v, q - v * 0.6 + Vector2(r, 0), q - v * 0.6 - Vector2(r, 0)]), Color(col.r, col.g, col.b, col.a * 0.6))
+	for r in floor_.rooms:
 		var rect: Rect2 = r.rect
 		_panel.draw_rect(Rect2(o + rect.position * k, rect.size * k),
 			Color(0.80, 0.70, 0.52, 0.34 if r.name == room else 0.15))
-	for d in world.doorways:
+	for d in floor_.doorways:
 		var rect: Rect2 = d.rect
 		_panel.draw_rect(Rect2(o + rect.position * k, rect.size * k), Color(0.80, 0.70, 0.52, 0.22))
-	var ghost := me.state != Player.State.BODY
+	for st in world.stairs:
+		if st.from == here_on or st.from + 1 == here_on:
+			_draw_flight(st, o, k, st.from == here_on)
 	# The mirrors never move, so both sides may know the network. Only being
 	# there tells you whether one can be trusted.
 	for obj in world.objects:
-		if is_instance_valid(obj) and obj is ObjMirror:
+		if is_instance_valid(obj) and obj is ObjMirror and World.storey_of(obj.global_position.y) == here_on:
 			_panel.draw_circle(to.call(obj.global_position), 3.2, (obj as ObjMirror).tone())
 	if world.mode() == "fragments":
 		for f in world.fragments_for_local():
+			if World.storey_of(f.y) != here_on:
+				dot.call(f, 3.0, GILT)
+				continue
 			var c: Vector2 = to.call(f)
 			_panel.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -5), c + Vector2(4, 0), c + Vector2(0, 5), c + Vector2(-4, 0)]), GILT)
-		_panel.draw_rect(Rect2((to.call(world.front_door) as Vector2) - Vector2(5, 0), Vector2(10, 4)), Color(1, 0.9, 0.6))
+		if World.storey_of(world.front_door.y) == here_on:
+			_panel.draw_rect(Rect2((to.call(world.front_door) as Vector2) - Vector2(5, 0), Vector2(10, 4)), Color(1, 0.9, 0.6))
 	if ghost:
 		for obj in world.objects:
-			if is_instance_valid(obj) and not obj is ObjDoor and not obj is ObjMirror:
+			if is_instance_valid(obj) and not obj is ObjDoor and not obj is ObjMirror and World.storey_of(obj.global_position.y) == here_on:
 				_panel.draw_circle(to.call(obj.global_position), 1.8, Color(1, 1, 1, 0.35))
 		for p in world.players:
 			if p != me and p.state != Player.State.BODY:
-				_panel.draw_circle(to.call(p.global_position), 3.0, Color(p.color.r, p.color.g, p.color.b, 0.75))
+				dot.call(p.global_position, 3.0, Color(p.color.r, p.color.g, p.color.b, 0.75))
 		var pulse := 5.5 + sin(Time.get_ticks_msec() / 160.0) * 1.2
-		_panel.draw_circle(to.call(world.host_body.global_position), pulse, world.current_body_player.color)
+		dot.call(world.host_body.global_position, pulse, world.current_body_player.color)
 		_panel.draw_arc(to.call(world.host_body.global_position), pulse + 2.0, 0, TAU, 20, Color.WHITE, 1.5, true)
 	else:
 		for p in world.players:            # a Wraith that has shown itself
 			if p.state == Player.State.GHOST and p.power.manifest > 0.0:
-				_panel.draw_circle(to.call(p.global_position), 4.5, Color(1.0, 0.3, 0.2))
+				dot.call(p.global_position, 4.5, Color(1.0, 0.3, 0.2))
 	var at: Vector2 = to.call(here)
 	var f3 := Basis(Vector3.UP, me.input.look_yaw) * Vector3.FORWARD
 	var f := Vector2(f3.x, f3.z)
 	_panel.draw_colored_polygon(PackedVector2Array([at + f * 9, at - f * 5 + f.orthogonal() * 5, at - f * 5 - f.orthogonal() * 5]), Color.WHITE)
 
 # ---------------------------------------------------------------------------
+
+## The house from the side: the floor you are on, and where the body is.
+func _draw_storeys(at: Vector2, high: float, here: int, ghost: bool) -> void:
+	var n := world.floors.size()
+	var step := minf(high / n, 24.0)
+	_card(Rect2(at + Vector2(-9, high - step * n - 4), Vector2(20, step * n + 8)))
+	for i in n:
+		var r := Rect2(at + Vector2(-5, high - step * (i + 1) + 2), Vector2(12, step - 4))
+		_panel.draw_rect(r, Color(0.80, 0.70, 0.52, 0.75 if i == here else 0.22))
+		if ghost and world.current_body_player != null and World.storey_of(world.host_body.global_position.y) == i:
+			_panel.draw_circle(r.get_center(), 4.0, world.current_body_player.color)
+			_panel.draw_arc(r.get_center(), 5.0, 0, TAU, 16, Color.WHITE, 1.2, true)
+
+## Treads across it, and an arrow the way it goes from this floor.
+func _draw_flight(st: Stairs, o: Vector2, k: float, rising: bool) -> void:
+	var r := Rect2(o + st.rect.position * k, st.rect.size * k)
+	_panel.draw_rect(r, Color(0.05, 0.03, 0.03, 0.7))
+	var across := st.up.orthogonal() * st.width() * k * 0.5
+	var mid := r.get_center()
+	for i in 6:
+		var p := mid + st.up * st.length * k * (i / 5.0 - 0.5)
+		_panel.draw_line(p - across, p + across, Color(0.95, 0.85, 0.65, 0.55), 1.0)
+	var tip := st.up * (1.0 if rising else -1.0)
+	_panel.draw_colored_polygon(PackedVector2Array([mid + tip * 7, mid - tip * 4 + tip.orthogonal() * 5, mid - tip * 4 - tip.orthogonal() * 5]), Color(1.0, 0.92, 0.7) if rising else Color(0.75, 0.85, 1.0))
 
 ## Two or more people on one screen: everybody's numbers, and both sets of keys.
 func _draw_shared_strip() -> void:

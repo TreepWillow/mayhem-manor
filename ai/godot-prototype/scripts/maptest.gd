@@ -52,7 +52,7 @@ func _close() -> void:
 
 func _plan_checks() -> void:
 	var where := func(o) -> String:
-		return "%s (%d,%d)" % [o.display_name, o.global_position.x / Tuning.S, o.global_position.z / Tuning.S]
+		return "%s %d(%d,%d)" % [o.display_name, World.storey_of(o.global_position.y), o.global_position.x / Tuning.S, o.global_position.z / Tuning.S]
 	var spot := func(o) -> Vector2:
 		return Vector2(o.global_position.x, o.global_position.z) / Tuning.S
 
@@ -60,9 +60,9 @@ func _plan_checks() -> void:
 	var one_way := []
 	var no_theme := []
 	for r in w.rooms:
-		if not w.objects.any(func(o): return not o is ObjDoor and (r.rect as Rect2).grow(2).has_point(spot.call(o))):
+		if not w.objects.any(func(o): return not o is ObjDoor and World.storey_of(o.position.y) == r.storey and (r.rect as Rect2).grow(2).has_point(spot.call(o))):
 			bare.append(r.name)
-		var ways := w.doorways.filter(func(d): return (d.rect as Rect2).grow(3).intersects(r.rect))
+		var ways := w.floors[r.storey].doorways.filter(func(d): return (d.rect as Rect2).grow(3).intersects(r.rect))
 		if ways.size() < 2:
 			one_way.append(r.name)
 		if not Manor.THEME.has(r.name):
@@ -76,7 +76,7 @@ func _plan_checks() -> void:
 		return not w.nav.path(w.host_body.global_position, at).is_empty()
 	var sealed := w.rooms.filter(func(r):
 		var c: Vector2 = r.rect.get_center()
-		return not stand.call(Vector3(c.x, 0, c.y) * Tuning.S)).map(func(r): return r.name)
+		return not stand.call(World.spot(Vector3(c.x, r.storey, c.y)))).map(func(r): return r.name)
 	check(sealed.is_empty(), "the body can walk to every room %s" % [sealed])
 	check(w.host_body.global_position.distance_to(w.front_door) > 1.0 and stand.call(w.front_door), "it can reach the front door")
 	check(w.nav.is_open(w.host_body.global_position), "it starts somewhere it can stand")
@@ -88,14 +88,15 @@ func _plan_checks() -> void:
 		if o is ObjDoor:
 			continue
 		var p: Vector2 = spot.call(o)
-		for s in w.solid_rects:
+		var fl := w.floors[World.storey_of(o.position.y)]
+		for s in fl.solids:
 			if (s as Rect2).grow(-1.0).has_point(p):
 				in_wall.append(where.call(o))
-		for d in w.doorways:
+		for d in fl.doorways:
 			if (d.rect as Rect2).grow(6).has_point(p):
 				in_door.append(where.call(o))
 		for q in w.objects:
-			if q != o and not q is ObjDoor and p.distance_to(spot.call(q)) < 30.0 and q.net_index > o.net_index:
+			if q != o and not q is ObjDoor and World.level(q.position, o.position) and p.distance_to(spot.call(q)) < 30.0 and q.net_index > o.net_index:
 				jammed.append("%s / %s" % [where.call(o), where.call(q)])
 	check(in_wall.is_empty(), "nothing is stuck inside a wall or a table %s" % [in_wall])
 	check(in_door.is_empty(), "nothing is parked in a doorway %s" % [in_door])
@@ -107,9 +108,9 @@ func _plan_checks() -> void:
 		if o is ObjMirror or o is ObjPainting or o is ObjWindow:
 			var out := Vector2(sin(o.yaw), cos(o.yaw))
 			var back: Vector2 = spot.call(o) - out * 6.0
-			var walled := w.wall_rects.any(func(r): return (r as Rect2).has_point(back))
+			var walled := w.floors[World.storey_of(o.position.y)].walls.any(func(r): return (r as Rect2).has_point(back))
 			var front: Vector2 = spot.call(o) + out * 36.0
-			if not walled or not w.nav.is_open(Vector3(front.x, 0, front.y) * Tuning.S):
+			if not walled or not w.nav.is_open(World.spot(Vector3(front.x, World.storey_of(o.position.y), front.y))):
 				loose.append(where.call(o))
 	check(loose.is_empty(), "mirrors, paintings and windows hang on walls with room in front %s" % [loose])
 
@@ -119,7 +120,7 @@ func _plan_checks() -> void:
 			pairs[o.extra] = pairs.get(o.extra, 0) + 1
 	check(pairs.size() >= 2 and pairs.values().all(func(n): return n == 2), "mirrors come in pairs %s" % [pairs])
 	check(w.objects.filter(func(o): return o is ObjPainting).size() >= 2, "a painting always has another to lead to")
-	check(w.map.spawns.all(func(v): return not w.room_at(Vector3(v.x, 0, v.y) * Tuning.S).is_empty()), "ghosts start in rooms")
+	check(w.map.spawns.all(func(v): return not w.room_at(World.spot(v)).is_empty()), "ghosts start in rooms")
 	var kinds := {}
 	for o in w.objects:
 		kinds[o.display_name] = kinds.get(o.display_name, 0) + 1

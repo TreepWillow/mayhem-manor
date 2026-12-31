@@ -163,7 +163,55 @@ func _ready() -> void:
 	var last := me.possessed
 	cam._unhandled_input(key)
 	await get_tree().create_timer(0.6).timeout
-	check(not cam.first_person() and drawn.call(last) > 0, "V again: back behind it, and it is drawn")
+	check(cam.overhead() and not cam.first_person() and drawn.call(last) > 0, "V again: looking down on the house")
+	check(not w.manor.upper.visible and cam.global_position.y > 8.0 and -cam.global_basis.z.y < -0.9, "with the roof off")
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	var was_up := cam.global_position.y
+	for i in 12:
+		cam._unhandled_input(wheel)
+	await get_tree().create_timer(0.8).timeout
+	check(cam.global_position.y > was_up + 4.0, "the wheel zooms out")
+	var shown := func(p: Vector3) -> bool:
+		return cam.is_position_in_frustum(p)
+	check(shown.call(Vector3(0.5, 0, 0.5)) and shown.call(Vector3(Tuning.ROOM_W - 0.5, 0, Tuning.ROOM_H - 0.5)), "until the whole floor is in sight")
+	CameraRig.ZOOM = 17.0
+	me.release_object()
+	if DisplayServer.get_name() != "headless":
+		check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "and the mouse is there to point with")
+	body.leave_body(Vector3.RIGHT)
+	w._give_body_to(me)
+	# A haunting in the next room, and one in this one.
+	var tells := {}
+	for o in w.objects:
+		if not is_instance_valid(o) or o is ObjDoor or o is ObjMirror or o.occupant != null:
+			continue
+		var clear: bool = World.flat_dist(o.global_position, w.host_body.global_position) < 9.0 and w.body_may_see(o.global_position, o.radius + 0.5)
+		if tells.has(clear) or (not clear and w.body_may_see(o.global_position, o.radius + 0.5)):
+			continue
+		o.occupant = hider
+		o.on_possessed(hider)
+		await _frames(2)
+		tells[clear] = o._halo.visible
+		o.occupant = null
+		await _frames(2)
+	check(tells.get(false, true) == false, "it does not tell the body what is haunted in another room")
+	check(tells.get(true, false) == true, "only what they could see for themselves")
+	me.leave_body(Vector3.RIGHT)
+	me._launch_time = 0.0
+	w._give_body_to(body)
+	last = null
+	for o in w.objects:
+		if is_instance_valid(o) and o is ObjBookshelf:
+			last = o
+	me.global_position = last.global_position
+	last.on_possessed(me)
+	me.possessed = last
+	me.state = Player.State.POSSESSING
+	cam._unhandled_input(key)
+	await get_tree().create_timer(0.8).timeout
+	check(not cam.overhead() and not cam.first_person() and w.manor.upper.visible and drawn.call(last) > 0, "V a third time: back behind it, roof on")
 	check(cam.global_position.distance_to(last.global_position) > 1.0, "with the camera standing off")
 	me.release_object()
 

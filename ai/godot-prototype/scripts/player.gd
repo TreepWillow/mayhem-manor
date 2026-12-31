@@ -6,7 +6,8 @@ extends Node3D
 ## body or possessing an object it is kept in sync with whatever the player is
 ## driving, so proximity checks (the succession tiebreak) always just work.
 ##
-## The node origin stays on the floor (y = 0) in every state. The ghost mesh
+## The node origin stays on the floor in every state, but for a ghost on its way
+## through one. The ghost mesh
 ## hovers above it and a ring is drawn underneath: under a top-down camera a
 ## floating object is ambiguous unless something marks the spot below it.
 
@@ -152,7 +153,7 @@ func _lead(delta: float) -> void:
 	elif leads_itself():
 		var d := delta * world.time_scale_at(global_position)
 		_drift(_ghost_velocity(), d)
-		position += World.flat(world.view.correction(delta / Engine.time_scale))
+		position += world.view.correction(delta / Engine.time_scale)
 		world.view.moved_to(global_position)
 
 # ---------------------------------------------------------------------------
@@ -208,11 +209,32 @@ func _drift(vel: Vector3, delta: float) -> void:
 	position += vel * delta
 	position.x = clampf(position.x, Tuning.WALL, Tuning.ROOM_W - Tuning.WALL)
 	position.z = clampf(position.z, Tuning.WALL, Tuning.ROOM_H - Tuning.WALL)
-	position.y = 0.0
+	if world.floors.size() > 1:
+		_rise(delta)
+
+## The storey a ghost is on its way to through the ceiling or the floor, or -1.
+var _lift := -1
+
+func _rise(delta: float) -> void:
+	var here := _lift if _lift >= 0 else World.storey_of(position.y)
+	if input.just_pressed(PlayerInput.A_RISE) and here + 1 < world.floors.size():
+		_lift = here + 1
+	elif input.just_pressed(PlayerInput.A_SINK) and here > 0:
+		_lift = here - 1
+	var to := (_lift if _lift >= 0 else here) * Tuning.STOREY
+	if _lift < 0:
+		var st := world.stairs_under(position)      # they may use the stairs like anybody else
+		if st != null:
+			position.y = st.height(position)
+			return
+	position.y = move_toward(position.y, to, Tuning.LIFT_SPEED * delta)
+	if is_equal_approx(position.y, to):
+		_lift = -1
 
 func _try_possess() -> void:
 	var best := nearest_possessable()
 	if best != null:
+		_lift = -1
 		possessed = best
 		best.on_possessed(self)
 		state = State.POSSESSING
@@ -242,7 +264,7 @@ func _tick_possessing(delta: float) -> void:
 	# The ghost is anchored to the furniture; keep the avatar there so the
 	# proximity tiebreak measures from the object.
 	if possessed != null:
-		global_position = World.flat(possessed.global_position)
+		global_position = possessed.global_position
 
 	if possessed == null or not is_instance_valid(possessed):
 		state = State.GHOST
@@ -256,7 +278,7 @@ func _tick_possessing(delta: float) -> void:
 		possessed.secondary(aim)
 	if possessed != null and is_instance_valid(possessed):      # some abilities are the last thing it does
 		possessed.steer(input.move_vector(), delta)
-		global_position = World.flat(possessed.global_position)
+		global_position = possessed.global_position
 	else:
 		return
 
@@ -282,7 +304,7 @@ func _tick_body(delta: float) -> void:
 		_dodge_buffer = 0.12
 	# The body only ever drains. No regen in this state.
 	sanity -= Tuning.BODY_PASSIVE_DRAIN * body_mod("drain") * delta
-	global_position = World.flat(world.host_body.global_position)
+	global_position = world.host_body.global_position
 	if sanity <= 0.0:
 		sanity = 0.0
 		world.eject_body()
@@ -301,14 +323,16 @@ func enter_body() -> void:
 	release_object()
 	power.stop()
 	state = State.BODY
+	_lift = -1
 	exchanges_sat_out = 0
 	_launch_time = 0.0
 
 func leave_body(launch_dir: Vector3) -> void:
 	state = State.GHOST
+	_lift = -1
 	# Ejection refunds the pool in full -- you always come back at 100.
 	sanity = Tuning.SANITY_MAX
-	global_position = World.flat(world.host_body.global_position)
+	global_position = world.host_body.global_position
 	_launch_vel = World.flat(launch_dir).normalized() \
 		* (Tuning.EJECT_LAUNCH_DIST / Tuning.EJECT_LAUNCH_TIME)
 	_launch_time = Tuning.EJECT_LAUNCH_TIME
@@ -437,7 +461,7 @@ func _update_avatar(delta: float) -> void:
 	_show_warp(was)
 	_show_power(delta)
 	if was.distance_to(_shown) < 3.0 and delta > 0.0:
-		_vel = _vel.lerp((_shown - was) / delta, 1.0 - exp(-12.0 * delta))
+		_vel = _vel.lerp(World.flat(_shown - was) / delta, 1.0 - exp(-12.0 * delta))
 
 	if state != _was_state:
 		# The body hears furniture creak (that is its warning) but never a ghost.

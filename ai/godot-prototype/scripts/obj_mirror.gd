@@ -8,7 +8,8 @@ extends Possessable
 ## mirror still works, but it throws whoever uses it out of some OTHER mirror. The
 ## glass visibly sickens while that is so -- a body that looks will not step in.
 
-const TONES := {"red": Color(1.0, 0.18, 0.20), "blue": Color(0.22, 0.45, 1.0), "green": Color(0.20, 0.95, 0.45)}
+const TONES := {"red": Color(1.0, 0.18, 0.20), "blue": Color(0.22, 0.45, 1.0), "green": Color(0.20, 0.95, 0.45),
+	"gold": Color(1.0, 0.72, 0.12), "violet": Color(0.68, 0.28, 1.0)}
 
 var _swirl: MeshInstance3D
 var _light: OmniLight3D
@@ -85,6 +86,8 @@ func _exit() -> ObjMirror:
 
 ## You have to mean it: right up against the glass, and walking into it.
 func _walking_in(at: Vector3, going: Vector3, least: float) -> bool:
+	if not World.level(at, global_position):
+		return false
 	var to := World.flat(at - global_position)
 	var off := to.dot(out_dir())
 	var side := absf(to.dot(Vector3(out_dir().z, 0, -out_dir().x)))
@@ -104,7 +107,7 @@ func _process(delta: float) -> void:
 				var to := _exit()
 				if to != null:
 					p.warp_cd = Tuning.GHOST_WARP_COOLDOWN
-					p.global_position = World.flat(to.global_position + to.out_dir() * 1.25)
+					p.global_position = to.global_position + to.out_dir() * 1.25
 	_sick = move_toward(_sick, 1.0 if is_haunted() else 0.0, delta * 2.5)
 	_swirl.set_instance_shader_parameter("sick", _sick)
 	_light.light_color = tone().lerp(Color(0.55, 1.0, 0.25), _sick)

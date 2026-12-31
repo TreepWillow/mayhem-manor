@@ -146,7 +146,7 @@ func sharpen(amount: float) -> float:
 
 ## Where Teleport would put you: where you point, but still in the house.
 func landing() -> Vector3:
-	var from := World.flat(me.global_position)
+	var from := World.feet(me.global_position)
 	var to := World.flat(me.input.aim_spot(from, me.world.camera) - from)
 	var dir := to.normalized()
 	var far := minf(to.length(), Tuning.TELEPORT_RANGE)

@@ -75,6 +75,8 @@ static func load_saved() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(PATH) != OK:
 		return
+	if cfg.get_value("settings", "first_person", false) and not cfg.has_section_key("settings", "view"):
+		CameraRig.set_view(1)            # saved before there were three
 	for k in knobs():
 		if not cfg.has_section_key("settings", k.key):
 			continue
@@ -128,6 +130,8 @@ static func give_back() -> void:
 static func text_of(k: Dictionary) -> String:
 	if k.type == "bool":
 		return "on" if k.getter.call() else "off"
+	if k.has("names"):
+		return k.names[int(k.getter.call())]
 	var decimals := 0
 	if k.step < 1.0:
 		decimals = 1
@@ -160,11 +164,11 @@ static func knobs() -> Array:
 			"setter": func(v): Tuning.GAME_SPEED = v,
 		},
 		{
-			"key": "first_person", "label": "First-person view", "type": "bool",
-			"min": 0.0, "max": 1.0, "step": 1.0,
-			"note": "See through your own eyes instead of from behind yourself. There is a key for it too, V unless you changed it. It only changes your screen; a shared screen stays overhead.",
-			"getter": func(): return CameraRig.FIRST_PERSON,
-			"setter": func(v): CameraRig.FIRST_PERSON = v,
+			"key": "view", "label": "View", "type": "float", "names": CameraRig.VIEWS,
+			"min": 0.0, "max": 2.0, "step": 1.0,
+			"note": "From behind yourself, through your own eyes, or looking down on the house with the roof off (the mouse wheel zooms). There is a key for it too, V unless you changed it. It only changes your screen; a shared screen stays overhead.",
+			"getter": func(): return CameraRig.view_now(),
+			"setter": func(v): CameraRig.set_view(int(v)),
 		},
 		{
 			"key": "music", "label": "Music", "type": "float",

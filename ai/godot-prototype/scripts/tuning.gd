@@ -231,6 +231,8 @@ const WALL := WALL_DU * S
 # --- 3D presentation --------------------------------------------------------
 ## Heights have no 2D ancestor. Walls are full height because the camera now
 ## stands in the room; the shared-screen view squashes them back down instead.
+const STOREY := 4.0                       # floor to floor, in a house with more than one
+const LIFT_SPEED := 9.0                   # GUESS: a ghost going up through a ceiling, m/s
 const WALL_HEIGHT := 3.4                  # ceilings, now that the camera is indoors
 const BODY_RADIUS := 16.0 * S             # matches the 2D body collision circle
 const BODY_HEIGHT := 1.2

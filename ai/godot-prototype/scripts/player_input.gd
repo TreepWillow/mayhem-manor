@@ -17,9 +17,11 @@ const A_CONFIRM := 0   # Dodge (as body) / Possess (as ghost)
 const A_PRIMARY := 1
 const A_SECONDARY := 2
 const A_RUN := 3
-const A_COUNT := 4
-## The same four, as scripts/binds.gd names them.
-const ACTIONS := ["confirm", "primary", "secondary", "run"]
+const A_RISE := 4      # a ghost, up through the ceiling...
+const A_SINK := 5      # ...or down through the floor
+const A_COUNT := 6
+## The same, as scripts/binds.gd names them.
+const ACTIONS := ["confirm", "primary", "secondary", "run", "rise", "sink"]
 
 var device: int
 var label: String
@@ -44,8 +46,8 @@ var look_yaw := 0.0
 var look_point := Vector3.ZERO
 var look_floor := Vector3.ZERO
 
-var _held := [false, false, false, false]
-var _prev := [false, false, false, false]
+var _held := [false, false, false, false, false, false]
+var _prev := [false, false, false, false, false, false]
 var _facing := Vector3.RIGHT
 
 func _init(p_device: int) -> void:
@@ -128,7 +130,7 @@ func aim_dir(origin: Vector3, cam: Camera3D) -> Vector3:
 		return to.normalized() if to.length_squared() > 0.01 else _facing
 	match device:
 		Device.KEYBOARD_WASD:
-			var hit: Variant = _mouse_on_floor(cam)
+			var hit: Variant = mouse_on_floor(cam, origin.y)
 			if hit == null:
 				return _facing
 			var d: Vector3 = World.flat((hit as Vector3) - origin)
@@ -151,7 +153,7 @@ func aim_spot(origin: Vector3, cam: Camera3D) -> Vector3:
 	if third_person:
 		return look_floor
 	if device == Device.KEYBOARD_WASD:
-		var hit: Variant = _mouse_on_floor(cam)
+		var hit: Variant = mouse_on_floor(cam, origin.y)
 		if hit != null:
 			return hit
 	return origin + aim_dir(origin, cam) * 6.0
@@ -177,10 +179,10 @@ func buttons_mask() -> int:
 
 ## Where the cursor is pointing on the floor, or null if it misses (which it
 ## can, since the camera is a perspective one).
-static func _mouse_on_floor(cam: Camera3D) -> Variant:
+static func mouse_on_floor(cam: Camera3D, height := 0.0) -> Variant:
 	if cam == null or not cam.is_inside_tree():
 		return null
 	var mouse := cam.get_viewport().get_mouse_position()
 	var from := cam.project_ray_origin(mouse)
 	var dir := cam.project_ray_normal(mouse)
-	return Plane(Vector3.UP, 0.0).intersects_ray(from, dir)
+	return Plane(Vector3.UP, height).intersects_ray(from, dir)

@@ -162,7 +162,7 @@ func _process(delta: float) -> void:
 		_portal_cd = maxf(0.0, _portal_cd - d)
 		if _portal > 0.0:
 			_portal -= d
-			if side < WIDE / 2 and absf(off) < 0.75 and world.warp_cd <= 0.0 and not b.invulnerable():
+			if World.level(b.global_position, global_position) and side < WIDE / 2 and absf(off) < 0.75 and world.warp_cd <= 0.0 and not b.invulnerable():
 				var there: Array = others()
 				if not there.is_empty():
 					var o: ObjPainting = there.pick_random()

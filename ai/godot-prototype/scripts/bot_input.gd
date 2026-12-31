@@ -4,7 +4,7 @@ extends PlayerInput
 ## An NPC player.
 ##
 ## A bot is an input device, not a different kind of player: it presses the same
-## four buttons through the same edge detection, so every rule, cooldown and
+## buttons through the same edge detection, so every rule, cooldown and
 ## role applies to it without exception and nothing else in the game needs to
 ## know it is not a person.
 ##
@@ -29,7 +29,7 @@ var world: World
 var me: Player
 var skill: Dictionary
 
-var _want := [false, false, false, false]
+var _want := [false, false, false, false, false, false]
 var _move := Vector3.ZERO
 var _aim := Vector3.RIGHT
 var _think := 0.0
@@ -103,6 +103,7 @@ func _ghost(delta: float) -> void:
 	_left_for -= delta
 	if me.power.manifest > 0.0:              # committed: stay on top of them
 		var chase := World.flat(_body_at(0.3) - me.global_position)
+		_climb(world.host_body.global_position)
 		_move = chase.normalized() if chase.length() > 0.4 else Vector3.ZERO
 		return
 	if _use_power(delta):
@@ -119,12 +120,17 @@ func _ghost(delta: float) -> void:
 		# Nothing in the body's way is worth sitting in yet. Keep up with it
 		# rather than hopping between boxes it is not going to pass.
 		var ahead := World.flat(_body_at(1.4) - me.global_position)
+		_climb(_body_at(1.4))
 		_move = ahead.normalized() if ahead.length() > 2.5 else Vector3.ZERO
 		_want[A_RUN] = _run and ahead.length() > 8.0
 		return
 	var to := World.flat(target.global_position - me.global_position)
 	var gap := to.length() - target.radius
-	if gap <= Tuning.POSSESS_RANGE * me.ghost_mod("possess_range") * 0.7:
+	if _via == null or not is_instance_valid(_via) or _via.occupant != null or me.warp_cd > 0.0:
+		_climb(target.global_position)
+	if gap <= Tuning.POSSESS_RANGE * me.ghost_mod("possess_range") * 0.7 and absf(target.global_position.y - me.global_position.y) > 0.5:
+		_move = Vector3.ZERO                 # right above it, or below
+	elif gap <= Tuning.POSSESS_RANGE * me.ghost_mod("possess_range") * 0.7:
 		_move = Vector3.ZERO
 		_want[A_CONFIRM] = true
 		_hold_fire = randf_range(skill.wait.x, skill.wait.y)
@@ -141,6 +147,12 @@ func _ghost(delta: float) -> void:
 		# Running gets there first but leaves dust pointing at the trap, so a
 		# canny ghost walks the last stretch.
 		_want[A_RUN] = _run and gap > 2.0
+
+## Up or down through the floors, to whichever `at` is on.
+func _climb(at: Vector3) -> void:
+	var by := at.y - me.global_position.y
+	if absf(by) > Tuning.STOREY * 0.6 and me._lift < 0:
+		_want[A_RISE if by > 0.0 else A_SINK] = true
 
 var _spot := Vector3.ZERO
 var _power_think := randf()
@@ -162,7 +174,8 @@ func _use_power(delta: float) -> bool:
 			if pw.ready(1) and flush and hb > Tuning.SHADE_NEAR and randf() < 0.35:
 				_want[A_SECONDARY] = true
 				return true
-			if pw.ready(0) and target != null and is_instance_valid(target) and World.flat_dist(me.global_position, target.global_position) > 5.0:
+			if pw.ready(0) and target != null and is_instance_valid(target) and World.level(me.global_position, target.global_position) \
+					and World.flat_dist(me.global_position, target.global_position) > 5.0:
 				_spot = target.global_position
 				_want[A_PRIMARY] = true
 				return true
@@ -189,7 +202,7 @@ func _use_power(delta: float) -> bool:
 ## Work a haunted thing with nobody in it: press what a bot inside would have
 ## pressed. True once it has actually done something.
 func operate(o: Possessable, delta: float) -> bool:
-	_want = [false, false, false, false]
+	_want = [false, false, false, false, false, false]
 	_move = Vector3.ZERO
 	_work(o, delta)
 	var did := false
@@ -206,12 +219,14 @@ func operate(o: Possessable, delta: float) -> bool:
 ## The mirror that gets a ghost to `o` sooner than drifting straight there, if any.
 func _shortcut(o: Possessable) -> ObjMirror:
 	var best: ObjMirror = null
-	var least := World.flat_dist(me.global_position, o.global_position) * 0.75 - 2.0
+	var least := World.ghost_dist(me.global_position, o.global_position) * 0.75 - 2.0
 	for m in world.objects:
 		if not (is_instance_valid(m) and m is ObjMirror) or m.occupant != null or m == o:
 			continue
 		for n in (m as ObjMirror)._mirrors(true):
-			var d := World.flat_dist(me.global_position, m.global_position) + World.flat_dist(n.global_position, o.global_position)
+			if not World.level(me.global_position, m.global_position):
+				continue
+			var d := World.ghost_dist(me.global_position, m.global_position) + World.ghost_dist(n.global_position, o.global_position)
 			if d < least:
 				least = d
 				best = m
@@ -227,7 +242,7 @@ func _pick_target() -> Possessable:
 	for o in world.objects:
 		if not is_instance_valid(o) or not o.can_possess():
 			continue
-		var travel := World.flat_dist(me.global_position, o.global_position) / speed
+		var travel := World.ghost_dist(me.global_position, o.global_position) / speed
 		var good := _prospects(o, travel + 0.3)
 		if o == _left and _left_for > 0.0:
 			good *= 0.4
@@ -282,12 +297,13 @@ func _usefulness(o: Possessable, at: Vector3) -> float:
 	return o.usefulness(at)
 
 func _clear_shot(o: Possessable, at: Vector3) -> bool:
-	var a := World.flat(o.global_position)
-	var b := World.flat(at)
-	a.y = Tuning.PROJECTILE_Y
-	b.y = Tuning.PROJECTILE_Y
+	if not World.level(o.global_position, at):
+		return false
+	var up := Vector3(0, Tuning.PROJECTILE_Y, 0)
+	var a := o.global_position + up
+	var b := at + up
 	var dir := (b - a).normalized()
-	var q := PhysicsRayQueryParameters3D.create(a + dir * (o.radius + 0.3), b, 2 | 4)
+	var q := PhysicsRayQueryParameters3D.create(a + dir * (o.radius + 0.3), b, 2 | 4 | Stairs.SLAB)
 	return world.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 func _haunt(delta: float) -> void:
@@ -484,8 +500,9 @@ func _safest(here: Vector3, threats: Array) -> Vector3:
 	var best := here
 	var best_score := -INF
 	for i in 14:
-		var spot := world.nav.random_spot()
-		var d := World.flat_dist(here, spot)
+		var spot := world.nav.random_spot(World.storey_of(here.y))
+		# A floor away is a walk, but never being found on the same one is worth it.
+		var d := World.plan_dist(here, spot) + (0.0 if World.level(here, spot) else 6.0)
 		var score := -_danger(spot, threats) * 3.0 - absf(d - 7.0) * 0.12 + randf()
 		if score > best_score:
 			best_score = score

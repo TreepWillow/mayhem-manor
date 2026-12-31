@@ -68,7 +68,7 @@ func incoming_attack() -> Dictionary:
 		return {}
 	var to := World.flat(body().global_position - global_position)
 	var along := to.dot(_dir)
-	if along < 0.0 or along > 9.0 or (to - _dir * along).length() > Tuning.BARREL_HIT_RADIUS * 1.3:
+	if not World.level(body().global_position, global_position) or along < 0.0 or along > 9.0 or (to - _dir * along).length() > Tuning.BARREL_HIT_RADIUS * 1.3:
 		return {}
 	return {"key": "%d/%d" % [net_index, _swing], "dir": _dir,
 		"eta": (_t if _state == S.WINDUP else 0.0) + along / Tuning.BARREL_SPEED}
@@ -89,10 +89,10 @@ func net_state() -> Array:
 	return [position.x, position.z, int(_state), _t, atan2(_dir.x, _dir.z), _cd]
 
 func blend_net(a: Array, b: Array, f: float) -> void:
-	_net_at = NetView.between(a[0], a[1], b[0], b[1], f)
+	_net_at = NetView.between(a[0], a[1], b[0], b[1], f, position.y, position.y)
 
 func apply_net(s: Array) -> void:
-	_net_at = Vector3(s[0], 0, s[1])
+	_net_at = Vector3(s[0], position.y, s[1])
 	_state = s[2] as S
 	_t = s[3]
 	_dir = Vector3(sin(s[4]), 0, cos(s[4]))

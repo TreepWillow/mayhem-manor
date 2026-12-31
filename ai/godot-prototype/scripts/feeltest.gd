@@ -24,7 +24,9 @@ func _ready() -> void:
 	Net.match_started.connect(func():
 		world = load("res://scenes/main.tscn").instantiate()
 		add_child(world))
-	if OS.has_environment("FEEL_SOAK"):
+	if OS.has_environment("FEEL_STAIRS"):
+		await _stairs()
+	elif OS.has_environment("FEEL_SOAK"):
 		await _soak()
 	elif host:
 		await _host()
@@ -37,6 +39,86 @@ func _ready() -> void:
 func _wait(s: float) -> void:
 	await get_tree().create_timer(s, true, false, true).timeout
 
+## FEEL_STAIRS=1: the guest climbs a flight as the body, floats through a ceiling
+## as a ghost, and watches somebody else on the stairs.
+func _stairs() -> void:
+	if host:
+		Net.host_lobby("Host")
+		while Net.count() < 2:
+			await _wait(0.05)
+		await _wait(0.6)
+		Net.set_config("map", "great")
+		Net.set_config("first_body", Net.ordered_ids()[1])
+		await _wait(0.3)
+		Net.start_match()
+		await _wait(0.5)
+		var me := world.local_player()
+		me.input.device = PlayerInput.Device.NETWORK
+		for o in world.objects.duplicate():
+			if o is ObjClock or o is ObjDoor:
+				o.destroy()
+		world.host_body.global_position = world.stairs[0].foot(60.0)
+		await _wait(7.0)
+		var guest := world.current_body_player
+		check(world.host_body.global_position.y == Tuning.STOREY, "the host has the guest upstairs")
+		guest.leave_body(Vector3.RIGHT)
+		guest._launch_time = 0.0
+		guest.global_position = World.spot(Vector3(200, 0, 480))
+		world._give_body_to(me)
+		world.host_body.global_position = world.stairs[0].foot(60.0)
+		await _wait(5.0)
+		check(guest.global_position.y == Tuning.STOREY, "and floated up when it asked to")
+		await _walk(me, 5.0)
+		await _wait(5.0)
+		return
+	await _wait(0.4)
+	Net.join_lobby("127.0.0.1", "Guest")
+	while world == null:
+		await _wait(0.02)
+	var me := world.local_player()
+	me.input.device = PlayerInput.Device.NETWORK
+	me.input.net_move = Vector3.ZERO
+	await _wait(2.0)
+	var st := world.stairs[0]
+	var body := func() -> Vector3: return world.host_body.smooth_position()
+	me.input.net_move = Vector3.RIGHT              # which is up this one
+	await _climb("your body on the stairs", body, st)
+	await _wait(0.5)
+	me.input.net_move = Vector3.ZERO
+	while me.state != Player.State.GHOST:
+		await get_tree().process_frame
+	await _wait(1.5)
+	var rises := []
+	var was := me.smooth_position().y
+	var t := Time.get_ticks_msec()
+	me.input.net_buttons = 1 << PlayerInput.A_RISE
+	while Time.get_ticks_msec() - t < 1500:
+		await get_tree().process_frame
+		if Time.get_ticks_msec() - t > 120:
+			me.input.net_buttons = 0
+		rises.append(me.smooth_position().y - was)
+		was = me.smooth_position().y
+	check(absf(was - Tuning.STOREY) < 0.05 and rises.max() < 0.45 and rises.min() > -0.03, "floating up a floor: at %.2f m, biggest step %.2f m, furthest back %.2f m" % [was, rises.max(), -rises.min()])
+	await _climb("the host's body on them", body, st)
+
+## Wait for somebody to go up `st`, and see that it looks like climbing.
+func _climb(what: String, where: Callable, st: Stairs) -> void:
+	var off := 0.0
+	var back := 0
+	var n := 0
+	var was: Vector3 = where.call()
+	var until := Time.get_ticks_msec() + 12000
+	while was.y < st.head().y - 0.01 and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+		var at: Vector3 = where.call()
+		if st.covers(at):
+			n += 1
+			off = maxf(off, absf(at.y - st.height(at)))
+			back += int(at.y < was.y - 0.02)
+		was = at
+	check(n > 20 and off < 0.1 and back <= 1 and was.y > st.head().y - 0.05,
+		"%s: %d frames, never more than %.0f cm off the treads, %d steps back" % [what, n, off * 100.0, back])
+
 ## FEEL_SOAK=40: that many seconds of a full house, the guest pressing anything.
 func _soak() -> void:
 	var secs := float(OS.get_environment("FEEL_SOAK"))
@@ -46,6 +128,8 @@ func _soak() -> void:
 			await _wait(0.05)
 		await _wait(0.6)
 		Net.set_config("bots", 6)
+		if OS.has_environment("FEEL_MAP"):
+			Net.set_config("map", OS.get_environment("FEEL_MAP"))
 		Net.set_config("bot_skill", 2)
 		Net.start_match()
 		await _wait(0.5)

@@ -26,7 +26,7 @@ untouched by and separate from `godot-project/`. 53 scripts, ~11,700 lines.
 godot --path ai/godot-prototype                                   # play
 godot --headless --path ai/godot-prototype --import               # FIRST RUN ONLY
 godot --headless --path ai/godot-prototype scenes/selftest.tscn   # 63 rule checks
-godot --headless --path ai/godot-prototype scenes/maptest.tscn    # 78 checks: every map, every object
+godot --headless --path ai/godot-prototype scenes/maptest.tscn    # 98 checks: every map, every object
 godot --headless --path ai/godot-prototype scenes/viewtest.tscn   # 30 checks on who may see and hear what
 ```
 
@@ -57,7 +57,7 @@ and the damage-race HUD.
 
 ### Presentation — 3D, third person
 Ported from the original 2D build. The simulation is strictly 2.5D: everything is
-on the XZ plane, every logic node's origin sits on the floor at `y = 0`, and only
+on the XZ plane, every logic node's origin sits on the floor of its storey, and only
 meshes are lifted — so a distance check is still a flat floor measurement and the
 design rules ported without reinterpretation.
 
@@ -67,10 +67,13 @@ design rules ported without reinterpretation.
 - **Camera**: third person whenever one player owns the screen (solo, online). A
   shared screen keeps the overhead view, tilted 24° at 31 m. Each player can switch
   their own screen to **first person** (`V`, or in Settings); it is off by default.
+  The same key goes on to **bird's eye** (designer, 2026-12-31): your floor from above
+  with the roof off. So that it does not give the body an advantage, furniture in another
+  room does not show the body that it is haunted; ghosts never show in any view.
   Untested question: whether the body is harder to play without seeing behind it.
 - **Through walls**: ghosts see the body and each other glowing through walls, as
   [[Vision and Information]] has it. The body sees no ghosts, so gets no glow.
-- **Art** is modelled in code with one stylised shader: 34 dressed rooms over three maps, an outfit
+- **Art** is modelled in code with one stylised shader: 74 dressed rooms over four maps, an outfit
   per Body Role and a shape per Ghost Role. No imported models or textures.
 - **Sound** is synthesised by `tools/make_audio.mjs`: two themes, rain, 49 effects.
   The body hears furniture creak when it is possessed, never the ghost itself.
@@ -104,11 +107,25 @@ Read narrowly: "immune to detection" for the Shade covers dust only, because the
 detecting abilities yet. Furniture with a Shade inside still shows that somebody is in there.
 
 ### Maps
-Three, chosen in the solo card or the lobby and described as data in `scripts/maps.gd`:
+Four, chosen in the solo card or the lobby and described as data in `scripts/maps.gd`:
 **The Old Manor** (10 areas), **The Nursery Wing** (11 areas: two passages with rooms
 strung between them, seven dolls) and **The Cellars** (13 areas: a ring of tunnels round a
-wine vault, eight barrels). The two new ones are AI-designed to the rules in
+wine vault, eight barrels), and **The Great House**, below. The three new ones are AI-designed to the rules in
 [[Manor Design]]; nobody has playtested them.
+
+### The Great House — four floors
+Asked for by the designer on 2026-12-31 ("a really big map with multiple floors"): 40 rooms
+on four storeys (cellars, ground, first, attic), each the size of a whole earlier map,
+**214 possessables**, five mirror pairs that mostly join different floors. Decided for the build:
+
+- The body uses **six staircases**, two between each pair of floors. The Great Hall's is the middle.
+- Ghosts **float through ceilings** (`E` up, `Q` down), or use the stairs.
+- **Nothing reaches from one floor to another**: no attack, possession, dust or haunting.
+- The corner map shows the floor you are on; others are marked faintly with an arrow.
+- Not offered when sharing one screen, since one camera cannot look down on four floors.
+- Bots took 132-701 s over full matches in it (3 to 8 players), and none got stuck. No person has
+  playtested it. With few players it may be too big: ghosts spend about a quarter of their
+  time travelling.
 
 ### Objects
 All 16 in [[Object Catalog]] are built, each used by the bots and synced online.
@@ -148,7 +165,7 @@ Main menu (Play against bots / Share this screen / Play online / Settings / Quit
 menu on `Esc` or gamepad Start, and a settings screen.
 
 **Settings are mostly the balance knobs**, after movement speed (0.75x since the
-designer found the first build too fast), game speed, first-person view, volume, look sensitivity, camera
+designer found the first build too fast), game speed, view, volume, look sensitivity, camera
 distance and lamp shadows. They are backed by `static var` in `tuning.gd`, persisted to `user://settings.cfg`: body drain, ghost
 regen, missed-dodge cooldown, clock slow factor, body time to win, catch-up regen,
 camera tilt, camera height, fullscreen. Each row says what it does to a match and

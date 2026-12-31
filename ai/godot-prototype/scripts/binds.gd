@@ -17,9 +17,10 @@ const SLOTS := 2
 const PAGES := {
 	"p1": ["Keyboard and mouse", [["up", "Move forward"], ["down", "Move back"], ["left", "Move left"], ["right", "Move right"],
 		["confirm", "Dodge / Possess / Leave"], ["primary", "First ability"], ["secondary", "Second ability"],
-		["run", "Rush, as a ghost"], ["view", "First or third person"], ["help", "Show or hide the hints"]]],
+		["run", "Rush, as a ghost"], ["rise", "Up a floor, as a ghost"], ["sink", "Down a floor, as a ghost"],
+		["view", "Change the view"], ["help", "Show or hide the hints"]]],
 	"pad": ["Gamepad", [["confirm", "Dodge / Possess / Leave"], ["primary", "First ability"], ["secondary", "Second ability"],
-		["run", "Rush, as a ghost"], ["view", "First or third person"]]],
+		["run", "Rush, as a ghost"], ["rise", "Up a floor, as a ghost"], ["sink", "Down a floor, as a ghost"], ["view", "Change the view"]]],
 	"p2": ["Second player, sharing the keyboard", [["up", "Move up"], ["down", "Move down"], ["left", "Move left"], ["right", "Move right"],
 		["confirm", "Dodge / Possess / Leave"], ["primary", "First ability"], ["secondary", "Second ability"], ["run", "Rush, as a ghost"]]],
 }
@@ -27,10 +28,11 @@ const PAGES := {
 const DEFAULTS := {
 	"p1": {"up": [["key", KEY_W]], "down": [["key", KEY_S]], "left": [["key", KEY_A]], "right": [["key", KEY_D]],
 		"confirm": [["key", KEY_SPACE]], "primary": [["mouse", MOUSE_BUTTON_LEFT]], "secondary": [["mouse", MOUSE_BUTTON_RIGHT]],
-		"run": [["key", KEY_SHIFT]], "view": [["key", KEY_V]], "help": [["key", KEY_H]]},
+		"run": [["key", KEY_SHIFT]], "rise": [["key", KEY_E]], "sink": [["key", KEY_Q]], "view": [["key", KEY_V]], "help": [["key", KEY_H]]},
 	"pad": {"confirm": [["joy", JOY_BUTTON_A]], "primary": [["joy", JOY_BUTTON_X], ["axis", JOY_AXIS_TRIGGER_RIGHT]],
 		"secondary": [["joy", JOY_BUTTON_Y], ["axis", JOY_AXIS_TRIGGER_LEFT]],
-		"run": [["joy", JOY_BUTTON_LEFT_STICK], ["joy", JOY_BUTTON_RIGHT_SHOULDER]], "view": [["joy", JOY_BUTTON_RIGHT_STICK]]},
+		"run": [["joy", JOY_BUTTON_LEFT_STICK], ["joy", JOY_BUTTON_RIGHT_SHOULDER]],
+		"rise": [["joy", JOY_BUTTON_DPAD_UP]], "sink": [["joy", JOY_BUTTON_DPAD_DOWN]], "view": [["joy", JOY_BUTTON_RIGHT_STICK]]},
 	"p2": {"up": [["key", KEY_UP]], "down": [["key", KEY_DOWN]], "left": [["key", KEY_LEFT]], "right": [["key", KEY_RIGHT]],
 		"confirm": [["key", KEY_M]], "primary": [["key", KEY_PERIOD]], "secondary": [["key", KEY_COMMA]], "run": [["key", KEY_SLASH]]},
 }
@@ -169,6 +171,14 @@ static func load_saved() -> void:
 					good.append(b)
 			if not good.is_empty():
 				_now[s][a] = good.slice(0, SLOTS)
+		# An action newer than the saved file must not double up on a key already taken.
+		for a in DEFAULTS[s]:
+			if c.has_section_key(s, a):
+				continue
+			for other in _now[s]:
+				if other != a and _now[s][a].any(func(b): return _now[s][other].has(b)):
+					_now[s][a] = []
+					break
 
 # ---------------------------------------------------------------------------
 # Naming and drawing

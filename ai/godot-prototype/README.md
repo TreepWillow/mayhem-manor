@@ -2,7 +2,7 @@
 
 A standalone Godot 4 project that plays the **body ↔ ghost rotation**, and nothing else.
 
-3D, in third or first person. Play it alone against bots, online, or sharing a screen.
+3D, in third person, first person or from above. Play it alone against bots, online, or sharing a screen.
 
 Built to the cut in [`ai/notes/Prototype Scope Proposal.md`](../notes/Prototype%20Scope%20Proposal.md),
 which names the one question a first playable should answer:
@@ -56,13 +56,15 @@ succession order, the Sanity refund on ejection, carry-in, contact-range
 possession, dodge cooldown asymmetry, the Clock's time scaling, remapping keys. 73 checks.
 Run it after changing anything in `scripts/`.
 
-Every floor plan, and what every possessable does (85 checks):
+Every floor plan, and what every possessable does (98 checks):
 
 ```bash
 godot --headless --path ai/godot-prototype scenes/maptest.tscn
 ```
 
-What each Ghost Role can do (44 checks): `scenes/powertest.tscn`.
+What each Ghost Role can do (44 checks): `scenes/powertest.tscn`. Stairs, floating
+through ceilings, and nothing reaching from one storey to another (19 checks):
+`--fixed-fps 60 scenes/floortest.tscn`.
 
 Two more need two processes, like the networking test. `scenes/looptest.tscn` goes
 lobby, match, another match, lobby again, with NPC ghosts. `scenes/feeltest.tscn`
@@ -74,7 +76,8 @@ NET_LAG=40,15,2 NET_ROLE=client godot --headless --path ai/godot-prototype scene
 ```
 
 That is 40 ms each way, up to 15 more at random, 2 in 100 lost. `FEEL_SOAK=45` on both
-plays a full house for that long instead and looks for jolts and dropped frames.
+plays a full house for that long instead and looks for jolts and dropped frames
+(`FEEL_MAP=great` for the big one), and `FEEL_STAIRS=1` watches a guest change floors.
 `NET_PORT` lets several run at once.
 
 ---
@@ -83,7 +86,9 @@ plays a full house for that long instead and looks for jolts and dropped frames.
 
 **Alone or online** you have the whole keyboard and mouse, or a gamepad: the mouse
 or right stick turns the camera, and movement and aim follow it. `V` (or clicking the
-right stick) switches between third and first person. `H` toggles the hint line.
+right stick) goes round three views: third person, first person and bird's eye, which
+looks down on your floor with the roof off, aims with the cursor and zooms with the
+mouse wheel. `H` toggles the hint line.
 
 **Sharing a screen**, two keyboard players always exist, and a third and fourth are
 added if gamepads are connected.
@@ -96,6 +101,7 @@ added if gamepads are connected.
 | First ability | Left click | `.` | `X` or right trigger |
 | Second ability | Right click | `,` | `Y` or left trigger |
 | Rush *(leaves dust)* | `Shift` | `/` | Left stick click or right bumper |
+| Up / down a floor *(ghost, Great House)* | `E` / `Q` | | D-pad up / down |
 
 These are the defaults. **Settings > Controls** changes any of them, with a spare for
 each, and the hints on screen always show what is really bound (`scripts/binds.gd`).
@@ -352,6 +358,7 @@ match uses whichever was last picked for bots.
 | **The Old Manor** | 10 | One long gallery with the whole house hanging off it |
 | **The Nursery Wing** | 11 | Two long passages with rooms strung between them, and seven dolls |
 | **The Cellars** | 13 | A ring of stone tunnels round a wine vault, and eight barrels |
+| **The Great House** | 40 | Four floors joined by six staircases. Ghosts go through the ceilings; not for a shared screen |
 
 They are data, in [`scripts/maps.gd`](scripts/maps.gd): rooms, walls with doorway gaps,
 solid furniture, possessables, doors, starting spots and the front door. To add one, add
@@ -531,7 +538,9 @@ scripts/
   vis.gd             rings, markers and labels
   match_config.gd    what kind of match to start: solo, shared, watching; bots, mode
   bot_input.gd       an NPC player: a PlayerInput that presses the same buttons
-  nav.gd             the walking grid the body bot plans on
+  nav.gd             the walking grids the body bot plans on, and the way by the stairs
+  floor_plan.gd      one storey: its rooms, walls and stair holes
+  stairs.gd          a flight between two storeys
   sculpt.gd          modelling in code: lathes, boxes, balls, with a material kind
   manor.gd           the house: walls, floors, windows, lamps, furniture
   body_model.gd  ghost_model.gd    the characters, one outfit per role

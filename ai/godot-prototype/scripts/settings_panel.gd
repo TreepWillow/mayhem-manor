@@ -164,6 +164,8 @@ func _refresh() -> void:
 			# Changed from what tuning.gd compiles in -- say what it was.
 			var d = Settings.default_of(k.key)
 			var was := ("on" if d else "off") if k.type == "bool" else ("%s" % d)
+			if k.has("names"):
+				was = k.names[int(d)]
 			l.text = "%s   (was %s)" % [l.text, was]
 			l.add_theme_color_override("font_color", Ui.WARN)
 
