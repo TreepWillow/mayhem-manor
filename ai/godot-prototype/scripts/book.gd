@@ -89,6 +89,6 @@ func _process(delta: float) -> void:
 
 func _on_body_entered(b: Node) -> void:
 	if b is HostBody:
-		(b as HostBody).take_damage(damage, thrower)
+		(b as HostBody).take_damage(damage, thrower, ["Bookshelf", "Dresser", "Dishes", "Dishes"][kind])
 	world.book_landed(global_position, kind)
 	queue_free()

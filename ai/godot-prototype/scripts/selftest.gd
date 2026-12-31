@@ -255,8 +255,7 @@ func _ready() -> void:
 	var rp: Player = w.players[0]
 	var plain_regen := rp.regen_rate()
 	rp.ghost_role_id = "banshee"
-	check(rp.regen_rate() > plain_regen,
-		"the Banshee's ghost role raises regen (%.2f -> %.2f)" % [plain_regen, rp.regen_rate()])
+	check(rp.ghost_mod("damage") > 1.0, "the Banshee's ghost role makes its furniture hit harder")
 	rp.body_role_id = "cleric"
 	check(rp.body_mod("drain") < 1.0, "the Cleric's body role slows the body's drain")
 	check(is_equal_approx(rp.body_mod("move"), 1.0),

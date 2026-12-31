@@ -68,18 +68,24 @@ const POSSESS_RANGE := 48.0 * S           # GDD: "close to it or touching"
 const EJECT_LAUNCH_DIST := 190.0 * S      # GUESS
 const EJECT_LAUNCH_TIME := 0.35           # GUESS
 
+## Three ghosts against the body is what the numbers here are set for. With more,
+## each hit hurts a little less, and with fewer a little more, so that a turn as
+## the body lasts about as long whoever turns up.
+const CROWD := 3.0                        # GUESS
+const CROWD_EASE := 0.35                  # GUESS: 0 is no help at all, 1 cancels it out
+
 # --- Ghost Roles (GDD: obsidian-vault/Ghost Roles.md) ------------------------
 const SANITY_FLOOR := 5.0                 # GUESS: an ability never takes your last
 const TELEPORT_CD := 3.0                  # GDD
 const TELEPORT_RANGE := 14.0              # GUESS: metres
 const CLONE_CD := 5.0                     # GDD
-const CLONE_COST := 15.0                  # GUESS: "costs Sanity"
+const CLONE_COST := 10.0                  # GUESS: "costs Sanity"
 const CLONE_LIFE := 20.0                  # GUESS
 const CLONE_PACE := 0.85                  # GUESS: of a ghost's own speed
 const CLONE_SIGHT := 5.0                  # GUESS
 const CLONE_REACH := 1.7                  # GUESS
 const CLONE_WINDUP := 0.55                # GUESS: it can be seen for this long
-const CLONE_DAMAGE := 10.0                # GUESS
+const CLONE_DAMAGE := 13.0                # GUESS
 const SHADE_NEAR := 4.5                   # GUESS: "near the Body"
 const SHADE_DRAIN := 2.0                  # GUESS: per second, and no regen meanwhile
 
@@ -87,6 +93,7 @@ const HAUNT_TIME := 30.0                  # GDD
 const HAUNT_CHARGES := 3                  # GDD
 const HAUNT_RECHARGE := 10.0              # GDD
 const HAUNT_RADIUS := 6.0                 # GUESS: "nearest", "nearby", "near a Poltergeist"
+const HAUNT_BITE := 0.85                  # GUESS: hits this hard with nobody inside
 const HAUNT_TRIGGER := 6.5                # GUESS: "once the body is near enough"
 const HAUNT_NOTICE := 0.35                # GUESS: near for this long before it acts
 const MASS_HAUNT_TIME := 5.0              # GDD
@@ -107,7 +114,11 @@ const WRAITH_GRUDGE := 1.5                # GUESS: the next hit after the body b
 # --- Win condition ----------------------------------------------------------
 ## The prototype substitutes "most body time" for fragments + escape, exactly as
 ## Prototype Scope Proposal suggests. Fragments are deliberately not built.
-static var WIN_BODY_SECONDS := 60.0       #                                       [settings]
+static var WIN_BODY_SECONDS := 90.0        #                                       [settings]
+
+## How long the body has to stay beside a memory to recover it. At 0 a match with
+## eight of them was over in three quarters of a minute.
+static var FRAGMENT_TIME := 2.0           # GUESS                                 [settings]
 
 # --- Box: melee burst, tests telegraph reading ------------------------------
 const BOX_WINDUP := 0.35                  # GUESS: the "Attacking" warning state
@@ -123,7 +134,7 @@ const SHELF_CD := 1.0                     # GDD
 const SHELF_WINDUP := 0.18                # GUESS
 const SHELF_MAGAZINE := 8                 # GDD says "finite", count is a GUESS
 const BOOK_SPEED := 460.0 * S             # GUESS
-const BOOK_DAMAGE := 5.0                  # GUESS
+const BOOK_DAMAGE := 6.0                   # GUESS
 const BOOK_LIFETIME := 2.5                # GUESS
 const SHELF_FALL_DAMAGE := 14.0           # GUESS
 const SHELF_FALL_RADIUS := 78.0 * S       # GUESS
@@ -139,7 +150,7 @@ const CHAIR_DAMAGE := 9.0                 # GUESS: ...and softer
 const BARREL_CD := 3.0                    # GDD
 const BARREL_WINDUP := 0.45               # GUESS
 const BARREL_SPEED := 360.0 * S           # GUESS: faster than the body can run
-const BARREL_DAMAGE := 12.0               # GUESS
+const BARREL_DAMAGE := 14.0                # GUESS
 const BARREL_HIT_RADIUS := 30.0 * S       # GUESS
 
 const RUG_CD := 3.0                       # GDD
@@ -151,7 +162,7 @@ const RUG_DAMAGE := 10.0                  # GUESS
 const DISHES_USES := 2                    # GDD
 const DISHES_FLOAT := 2.0                 # GDD
 const DISHES_SPREAD := 34.0               # GUESS: degrees, seven pieces across it
-const DISH_DAMAGE := 5.0                  # GUESS: each; two or three connect
+const DISH_DAMAGE := 6.0                   # GUESS: each; two or three connect
 
 const WINDOW_WINDUP := 0.55               # GUESS
 const WINDOW_RANGE := 185.0 * S           # GUESS
@@ -164,7 +175,7 @@ const DOLL_SLASH_CD := 2.0                # GDD
 const DOLL_SPEED := 275.0 * S             # GUESS: a little faster than the body
 const DOLL_SLASH_WINDUP := 0.22           # GUESS
 const DOLL_SLASH_RANGE := 56.0 * S        # GUESS
-const DOLL_DAMAGE := 9.0                  # GUESS
+const DOLL_DAMAGE := 11.0                   # GUESS
 
 const CANDLE_WALK_TIME := 5.0             # GDD
 const CANDLE_SPEED := 235.0 * S           # GUESS: a little slower than the body
@@ -177,11 +188,13 @@ const PAINTING_WALK_TIME := 3.0           # GDD
 const PAINTING_WALK_CD := 3.0             # GDD
 const PAINTING_PORTAL_TIME := 3.0         # GDD
 const PAINTING_PORTAL_CD := 10.0          # GDD
+const PAINTING_FRIGHT := 6.0              # GUESS: nor is falling through a picture
 const PAINTING_SPEED := 215.0 * S         # GUESS
 const PAINTING_BREAK_HITS := 3            # GUESS: the same as a locked door
 
 const LAMP_CD := 10.0                     # GDD
 const LAMP_DARK_TIME := 3.0               # GDD
+const LAMP_FRIGHT := 4.0                  # GUESS: being plunged into the dark is no fun
 const LAMP_RANGE := 320.0 * S             # GUESS: "nearby"
 
 const PIANO_CD := 5.0                     # GDD

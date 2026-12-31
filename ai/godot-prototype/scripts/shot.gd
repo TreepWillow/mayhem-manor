@@ -151,6 +151,12 @@ func _stage(w: Node, what: String) -> void:
 		await get_tree().create_timer(0.6).timeout
 		by.power.use(1)
 		return
+	if what == "memory":
+		if world.current_body_player != me:
+			world.current_body_player.leave_body(Vector3.RIGHT)
+			world._give_body_to(me)
+		world.host_body.global_position = world.fragments[0][0]
+		return
 	if what == "win":
 		world.current_body_player.body_time = 999.0
 		return

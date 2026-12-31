@@ -42,7 +42,7 @@ func step(delta: float) -> bool:
 		if rising > 0.0:
 			return true
 		if gap <= Tuning.CLONE_REACH and world.open_between(position, hb):
-			world.host_body.take_damage(Tuning.CLONE_DAMAGE, maker)
+			world.host_body.take_damage(Tuning.CLONE_DAMAGE, maker, "clone")
 		return false
 	_life -= d
 	if _life <= 0.0:

@@ -143,7 +143,7 @@ func _late_hits(delta: float) -> void:
 		if h[2] <= 0.0 or h[3] != controller or invulnerable():
 			_late.erase(h)
 			if h[3] == controller:
-				_land(h[0], h[1])
+				_land(h[0], h[1], h[4])
 
 func _start_dodge(dir: Vector3) -> void:
 	_dodge_active = true
@@ -164,15 +164,15 @@ func _end_dodge() -> void:
 
 ## Anything that hurts the body comes through here.
 ## `from` is the ghost who gets credit in the succession race.
-func take_damage(amount: float, from: Player) -> void:
+func take_damage(amount: float, from: Player, by := "") -> void:
 	if controller == null or world.winner != null:
 		return
 	if controller.net_behind > 0.02 and not invulnerable():
-		_late.append([amount, from, controller.net_behind, controller])
+		_late.append([amount, from, controller.net_behind, controller, by])
 		return
-	_land(amount, from)
+	_land(amount, from, by)
 
-func _land(amount: float, from: Player) -> void:
+func _land(amount: float, from: Player, by := "") -> void:
 	if invulnerable():
 		_dodge_blocked = true          # a successful block, not a whiffed dodge
 		world.note_block(from)
@@ -182,10 +182,11 @@ func _land(amount: float, from: Player) -> void:
 		return
 	if from != null:
 		amount = from.power.sharpen(amount)
+	amount *= world.crowd()
 	controller.sanity -= amount
 	if from != null and from != controller:
 		from.damage_dealt += amount
-	world.note_hit(from, amount)
+	world.note_hit(from, amount, by)
 	if controller.sanity <= 0.0:
 		controller.sanity = 0.0
 		world.eject_body()

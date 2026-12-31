@@ -255,7 +255,7 @@ func _refresh() -> void:
 			_frag_pick.add_item("%d" % n, n)
 	_frag_note.text = "Fragments are placed one per room, so %d is the most this house can hold." % most
 	_frag_note.visible = _frag_row.visible
-	var frag: int = Net.config.get("fragments", 3)
+	var frag: int = Net.config.get("fragments", 8)
 	_frag_pick.select(clampi(frag - 1, 0, _frag_pick.item_count - 1))
 
 	_ready_btn.text = "Not ready" if _am_ready() else "Ready"
@@ -266,7 +266,7 @@ func _refresh() -> void:
 ## The host's choices in words, for everybody who cannot change them.
 func _match_line(bots: int) -> String:
 	var c := Net.config
-	var out := "%s in %s." % ["King of the Hill" if c.get("mode", "koth") == "koth" else "Memory Fragments, %d each," % c.get("fragments", 3),
+	var out := "%s in %s." % ["King of the Hill" if c.get("mode", "koth") == "koth" else "Memory Fragments, %d each," % c.get("fragments", 8),
 		Maps.get_map(c.get("map", "manor")).name]
 	if bots > 0:
 		out += "\n\n%d NPC ghost%s, %s. They %s." % [bots, "" if bots == 1 else "s", str(Match.DIFFICULTY[c.get("bot_skill", 1)]).to_lower(),

@@ -269,9 +269,11 @@ func hit_body(amount: float) -> void:
 		return
 	var scaled := amount
 	var by := credit()
+	if occupant == null:
+		scaled *= Tuning.HAUNT_BITE
 	if by != null:
 		scaled *= by.ghost_mod("damage")
-	world.host_body.take_damage(scaled, by)
+	world.host_body.take_damage(scaled, by, display_name if occupant != null else "haunted " + display_name)
 
 ## Flat distance from this object to the body, or INF if there isn't one.
 func dist_to_body() -> float:

@@ -235,6 +235,9 @@ func _draw_verbs(me: Player) -> void:
 				_panel.draw_arc(c, 24.0, 0, TAU, 48, Color(0.65, 0.88, 1.0, 0.8), 3.0, true)
 			if cd > 0.0:
 				_panel.draw_arc(c, 17.0, -PI / 2, -PI / 2 + TAU * (1.0 - cd / maxf(Tuning.DODGE_CD_MISSED, cd)), 40, Color(1, 0.7, 0.6, 0.7), 3.0, true)
+			if world.recalling > 0.05:
+				_panel.draw_arc(c, 34.0, -PI / 2, -PI / 2 + TAU * clampf(world.recalling / maxf(Tuning.FRAGMENT_TIME, 0.1), 0.0, 1.0), 48, GILT, 5.0, true)
+				_text(c + Vector2(-150, 62), "Remembering...", 15, GILT, Ui.head_font(), HORIZONTAL_ALIGNMENT_CENTER, 300)
 			_help_line("You are the body. Ghosts are invisible to you: watch for dust, glowing eyes and rattling furniture, and roll as it strikes.")
 		Player.State.POSSESSING:
 			_reticle(c, me.color)

@@ -167,6 +167,7 @@ func _process(delta: float) -> void:
 				if not there.is_empty():
 					var o: ObjPainting = there.pick_random()
 					world.warp_body(o.global_position + o.out_dir() * 1.3)
+					hit_body(Tuning.PAINTING_FRIGHT)
 	# Solid only once it has been put down, and never on top of the body.
 	var clear := side > WIDE / 2 + 0.45 or absf(off) > 0.65
 	var solid := not hung and not walking() and _portal <= 0.0

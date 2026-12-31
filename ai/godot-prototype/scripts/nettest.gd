@@ -112,7 +112,7 @@ func _host() -> void:
 	_first(ObjCandle).destroy()
 	world.dim_left = 5.0
 	Tuning.GAME_SPEED = 0.8
-	Tuning.WIN_BODY_SECONDS = 90.0
+	Tuning.WIN_BODY_SECONDS = 120.0
 	Net.rules_changed()
 	await _wait(4.0)
 
@@ -191,7 +191,7 @@ func _client() -> void:
 	check(_first(ObjCandle) == null, "a candle that melted there is gone here")
 	check(is_equal_approx(Engine.time_scale, 0.8), "the host's game speed applies here")
 	check(world.dim_left > 0.0, "and a snuffed lamp blinds the body here")
-	check(Tuning.WIN_BODY_SECONDS == 90.0, "and so do the rest of the host's rules")
+	check(Tuning.WIN_BODY_SECONDS == 120.0, "and so do the rest of the host's rules")
 	await _until(func(): return _first(ObjDresser).net_armed)
 	check(_first(ObjDresser).net_armed and _first(ObjDresser).haunter == null, "a haunted dresser shows, but not whose it is")
 	check(world.clones.is_empty() and other.net_hidden, "a shadow clone is not mentioned until it attacks")
@@ -208,7 +208,7 @@ func _client() -> void:
 	check(is_equal_approx(Tuning.GAME_SPEED, 0.8), "not even with Reset to defaults")
 	panel.queue_free()
 	Net.leave()
-	check(Tuning.GAME_SPEED == 1.0 and Tuning.WIN_BODY_SECONDS == 60.0, "leaving puts their own numbers back")
+	check(Tuning.GAME_SPEED == 1.0 and Tuning.WIN_BODY_SECONDS == 90.0, "leaving puts their own numbers back")
 	await _wait(0.3)
 
 func _first(script: Script):

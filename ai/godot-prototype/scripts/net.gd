@@ -34,7 +34,7 @@ var config := {
 	"mode": "koth",              # "koth" | "fragments"
 	"map": "manor",              # one of Maps.ORDER
 	"first_body": 0,             # peer id, or 0 for random
-	"fragments": 3,
+	"fragments": 8,
 	"seed": 0,
 	"bots": 0,                   # NPC ghosts filling empty seats
 	"bot_skill": 1,              # Match.DIFFICULTY

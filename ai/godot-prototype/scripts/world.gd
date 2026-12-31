@@ -306,7 +306,7 @@ func _process(delta: float) -> void:
 				clones[id].vanish()
 				clones.erase(id)
 		if mode() == "fragments":
-			_tick_fragments()
+			_tick_fragments(delta)
 		else:
 			for p in players:
 				if p.state == Player.State.BODY and p.body_time >= Tuning.WIN_BODY_SECONDS:
@@ -353,6 +353,7 @@ func _start_first_possession() -> void:
 
 func _give_body_to(p: Player) -> void:
 	current_body_player = p
+	recalling = 0.0
 	p.enter_body()
 	# Nobody wants to be ambushed by their own traps.
 	for o in objects:
@@ -466,6 +467,8 @@ func forget_object(o: Possessable) -> void:
 ## Running totals for scripts/botsim.gd.
 var stat_hits := 0
 var stat_blocks := 0
+var stat_by := {}                     # what did the damage
+var stat_role := {}                   # and which Ghost Role was behind it
 
 func room_at(pos: Vector3) -> String:
 	for r in rooms:
@@ -473,8 +476,18 @@ func room_at(pos: Vector3) -> String:
 			return r.name
 	return ""
 
-func note_hit(from: Player, amount: float) -> void:
+## What a hit is worth against this many ghosts. A shared screen plays as written.
+func crowd() -> float:
+	if not (Net.is_online or Match.has_bots()):
+		return 1.0
+	var ghosts := players.filter(func(p): return not p.gone()).size() - 1
+	return pow(Tuning.CROWD / clampf(ghosts, 1.0, 7.0), Tuning.CROWD_EASE)
+
+func note_hit(from: Player, amount: float, by := "") -> void:
 	stat_hits += 1
+	stat_by[by] = stat_by.get(by, 0.0) + amount
+	if from != null:
+		stat_role[from.ghost_role_id] = stat_role.get(from.ghost_role_id, 0.0) + amount
 	if from != null:
 		push_log("%s hits for %.0f" % [from.label(), amount], true)
 
@@ -670,7 +683,7 @@ func _snapshot_for(peer: int) -> Dictionary:
 		"b": [host_body.global_position.x, host_body.global_position.z,
 			body_idx, host_body.invulnerable(), host_body.dodge_cooldown()],
 		"p": ps, "o": os, "k": ks, "d": ds, "w": win_idx,
-		"f": fs, "ft": fragment_target, "bf": bfs, "dm": dim_left, "m": Net.config.match,
+		"f": fs, "ft": fragment_target, "bf": bfs, "fr": recalling, "dm": dim_left, "m": Net.config.match,
 		"t": NetView.now(), "ack": [mine.net_ack, NetView.now() - mine.net_ack_at] if mine != null else [0, 0.0],
 		"c": cs, "a": mine.power.net_state() if mine != null else [],
 	}
@@ -745,6 +758,7 @@ func apply_snapshot(s: Dictionary) -> void:
 	for d in s.d:
 		spawn_dust(Vector3(d[0], 0.0, d[1]))
 	dim_left = s.get("dm", 0.0)
+	recalling = s.get("fr", 0.0)
 	winner = _player_at(s.w)
 
 ## Part-way from the snapshot on screen to the next one.
@@ -1013,7 +1027,10 @@ func push_out(p: Vector3, r: float) -> Vector3:
 ## Nothing solid between two spots at chest height. Glass, flame and shockwaves
 ## do not go through walls.
 func open_between(a: Vector3, b: Vector3) -> bool:
-	var q := PhysicsRayQueryParameters3D.create(flat(a) + Vector3.UP, flat(b) + Vector3.UP, 2)
+	# Just above a metre: at exactly one, the ray skims the top of the piano it
+	# starts from and never gets out.
+	var up := Vector3(0, 1.15, 0)
+	var q := PhysicsRayQueryParameters3D.create(flat(a) + up, flat(b) + up, 2)
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 ## Seconds before a mirror or painting will take the body again, so it is not
@@ -1190,17 +1207,29 @@ func _fragment_spot(rect: Rect2) -> Vector3:
 	var z: float = rect.position.y + (inset.y if randf() < 0.5 else rect.size.y - inset.y)
 	return Vector3(x, 0.0, z) * Tuning.S
 
-func _tick_fragments() -> void:
+## Seconds spent beside the memory the body is recovering. Everyone may see this:
+## it is happening in front of them.
+var recalling := 0.0
+
+func _tick_fragments(delta: float) -> void:
 	var holder := current_body_player
 	if holder == null:
 		return
+	var beside := false
 	var mine: Array = fragments.get(holder.index, [])
 	for i in range(mine.size() - 1, -1, -1):
 		if World.flat_dist(host_body.global_position, mine[i]) <= FRAGMENT_PICKUP:
+			beside = true
+			recalling += delta * time_scale_at(host_body.global_position)
+			if recalling < Tuning.FRAGMENT_TIME:
+				break
+			recalling = 0.0
 			mine.remove_at(i)
 			holder.fragments_held += 1
 			push_log("%s %s a memory, %d of %d"
 				% [holder.label(), vb(holder, "recovers", "recover"), holder.fragments_held, fragment_target])
+	if not beside:                    # stepping out of the way of something is not starting again
+		recalling = maxf(0.0, recalling - delta)
 	# Set complete: the front door opens, and touching it ends the match.
 	if mine.is_empty() and holder.fragments_held >= fragment_target:
 		if World.flat_dist(host_body.global_position, front_door) <= 1.4:

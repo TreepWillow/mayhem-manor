@@ -43,7 +43,7 @@ static func body_roles() -> Array:
 		 "mods": {"move": 1.10, "drain": 0.95}},
 		{"id": "medium", "name": "Medium",
 		 "blurb": "Senses the swing coming; dodges cover a noticeably longer window.",
-		 "mods": {"dodge_iframes": 1.30}},
+		 "mods": {"dodge_iframes": 1.60}},
 		{"id": "athlete", "name": "Athlete",
 		 "blurb": "Outruns the house. Fastest body, quickest back on its feet.",
 		 "mods": {"move": 1.15, "dodge_cd": 0.9}},
@@ -61,9 +61,9 @@ static func ghost_roles() -> Array:
 		 "blurb": "The brawler. Chases at speed, or shows itself and goes off like a bomb. If the body blocks one of its attacks, the next one hits harder.",
 		 "mods": {}},
 		{"id": "banshee", "name": "Banshee",
-		 "blurb": "Recovers Sanity quickly between attempts.",
-		 "warn": "Shriek and Lullaby have no effects written down yet, so it has no abilities.",
-		 "mods": {"regen": 1.6}},
+		 "blurb": "Quick, and everything it possesses hits harder.",
+		 "warn": "Shriek and Lullaby have no effects written down yet, so for now it has these instead of abilities.",
+		 "mods": {"move": 1.08, "damage": 1.35}},
 	]
 
 static func body_role(id: String) -> Dictionary:

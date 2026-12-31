@@ -8,6 +8,8 @@ extends Node
 ## SIM_MATCHES (6), SIM_BOTS (4), SIM_SKILL (0-2, 1), SIM_MODE (koth|fragments),
 ## SIM_MAP (manor|nursery|cellars), SIM_MOVE (movement speed)
 ##
+## SIM_JSON=1 adds a line of totals for tools/balance.py to add up.
+##
 ## Exits non-zero if a match cannot be finished, so it doubles as a soak test.
 
 const LIMIT := 900.0          # game seconds before a match counts as stuck
@@ -43,11 +45,17 @@ func _ready() -> void:
 				holds.append(w.elapsed - since)
 				since = w.elapsed
 			_sample(w)
+			_tally(w)
 			rooms[w.room_at(w.host_body.global_position)] = true
 		if w.winner == null:
 			stuck += 1
 		lengths.append(w.elapsed)
 		blocks += w.stat_blocks
+		for k in w.stat_by: _by[k] = _by.get(k, 0.0) + w.stat_by[k]
+		for k in w.stat_role: _role[k] = _role.get(k, 0.0) + w.stat_role[k]
+		for p in w.players:
+			_bump(_ghosts, p.ghost_role_id, [0.0, 1.0, 1.0 if p == w.winner else 0.0])
+			_bump(_bodies, p.body_role_id, [0.0, 0.0, 1.0, 1.0 if p == w.winner else 0.0])
 		hits += w.stat_hits
 		print("  match %d: %s in %.0fs, %d exchanges" % [m + 1,
 			w.winner.label() if w.winner else "NOBODY", w.elapsed, w.exchanges])
@@ -74,6 +82,9 @@ func _ready() -> void:
 	# Much above 15 and ghosts are flitting between furniture instead of haunting it.
 	print("moved in       %.1f times per ghost per minute" % (
 		60.0 * Sfx.plays.get("possess", 0) / maxf(lengths.reduce(func(a, b): return a + b, 0.0) * Match.bots, 1.0)))
+	if not _env("SIM_JSON", "").is_empty():
+		print("JSON ", JSON.stringify({"bots": Match.bots, "skill": Match.difficulty, "mode": Match.mode, "map": Match.map, "lengths": lengths,
+			"holds": holds, "by": _by, "role": _role, "ghosts": _ghosts, "bodies": _bodies, "inside": _inside, "hits": hits, "blocks": blocks, "stuck": stuck}))
 	print("stuck matches: %d" % stuck)
 	get_tree().quit(1 if stuck > 0 else 0)
 
@@ -99,6 +110,32 @@ func _sample(w: World) -> void:
 		if _was_ready.get(o, true) and not ready_now:
 			_shots[o.display_name] = _shots.get(o.display_name, 0) + 1
 		_was_ready[o] = ready_now
+
+var _by := {}
+var _role := {}
+var _ghosts := {}                # role -> [seconds as a ghost, players, winners]
+var _bodies := {}                # role -> [seconds held, times held, players, winners]
+var _inside := {}                # furniture -> seconds occupied
+var _holder: Player = null
+
+func _bump(d: Dictionary, k: String, by: Array) -> void:
+	var a: Array = d.get(k, [])
+	while a.size() < by.size():
+		a.append(0.0)
+	for i in by.size():
+		a[i] += by[i]
+	d[k] = a
+
+func _tally(w: World) -> void:
+	var dt := 1.0 / 60.0
+	for p in w.players:
+		if p.state == Player.State.BODY:
+			_bump(_bodies, p.body_role_id, [dt, 0.0 if p == _holder else 1.0])
+			_holder = p
+		else:
+			_bump(_ghosts, p.ghost_role_id, [dt])
+			if p.possessed != null and is_instance_valid(p.possessed):
+				_inside[p.possessed.display_name] = _inside.get(p.possessed.display_name, 0.0) + dt
 
 func _mean(a: Array) -> float:
 	var s := 0.0

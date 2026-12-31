@@ -235,6 +235,13 @@ static func knobs() -> Array:
 			"setter": func(v): Tuning.WIN_BODY_SECONDS = v,
 		},
 		{
+			"key": "fragment_time", "rule": true, "label": "Time to recover a memory", "type": "float",
+			"min": 0.0, "max": 5.0, "step": 0.5, "unit": "s",
+			"note": "Memory Fragments only. How long the body must stay beside each one, which is the ghosts' chance.",
+			"getter": func(): return Tuning.FRAGMENT_TIME,
+			"setter": func(v): Tuning.FRAGMENT_TIME = v,
+		},
+		{
 			"key": "catchup", "rule": true, "label": "Catch-up regen", "type": "bool",
 			"min": 0.0, "max": 1.0, "step": 1.0,
 			"note": "GDD, deferred. +1/sec per exchange sat out. Fixes a lockout you cannot observe below ~4 players.",

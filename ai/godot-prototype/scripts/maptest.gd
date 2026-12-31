@@ -248,6 +248,12 @@ func _nursery_objects() -> void:
 	check(is_equal_approx(hp, _hp()), "a piano winds up first")
 	_run(piano, 1.0)
 	check(is_equal_approx(hp - _hp(), Tuning.PIANO_DAMAGE), "then its ring hits everyone near (%.0f)" % (hp - _hp()))
+	var blind := 0
+	for i in 24:
+		var at := piano.global_position + Vector3(cos(i * TAU / 24.0), 0, sin(i * TAU / 24.0)) * 2.0
+		if w.nav.is_open(at) and w.room_at(at) == w.room_at(piano.global_position) and not w.open_between(piano.global_position, at):
+			blind += 1
+	check(blind == 0, "from any side of it")
 	_run(piano, 5.0)
 	_body_to(piano.global_position + Vector3(0, 0, Tuning.PIANO_RADIUS + 1.0))
 	hp = _hp()

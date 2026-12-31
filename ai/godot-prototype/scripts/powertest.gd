@@ -54,6 +54,8 @@ func _hp() -> float:
 func _clear() -> void:
 	for o in w.objects:
 		o.unhaunt()
+		if o is ObjClock:
+			o._aura_time = 0.0          # or time near it stays slow for good
 
 func _first(script: Script) -> Possessable:
 	for o in w.objects:
@@ -172,7 +174,7 @@ func _ready() -> void:
 	hp = _hp()
 	g.damage_dealt = 0.0
 	_haunts(3.0)
-	check(hp - _hp() >= Tuning.BOX_DAMAGE - 0.1 and g.damage_dealt > 0.0, "when the body comes near it goes off by itself, for whoever haunted it (%.0f)" % (hp - _hp()))
+	check(hp - _hp() >= Tuning.BOX_DAMAGE * Tuning.HAUNT_BITE - 0.1 and g.damage_dealt > 0.0, "when the body comes near it goes off by itself, for whoever haunted it (%.0f)" % (hp - _hp()))
 	check(not box.armed() and not box.sprung, "and then it is not haunted any more")
 	hp = _hp()
 	_haunts(4.0)
@@ -285,6 +287,20 @@ func _ready() -> void:
 	for i in 12: hb._late_hits(STEP)
 	check(is_equal_approx(hp - _hp(), 10.0) or is_equal_approx(hp - _hp(), 15.0), "and with no dodge it lands")
 	w.current_body_player.net_behind = 0.0
+
+	print("\n--- recovering a memory ---")
+	var holder := w.current_body_player
+	w.fragment_target = 2
+	w.fragments[holder.index] = [middle, far]
+	_body_at(middle)
+	for i in 60: w._tick_fragments(STEP)
+	check(holder.fragments_held == 0 and w.recalling > 0.9, "takes a moment")
+	_body_at(middle + Vector3(4, 0, 0))
+	for i in 30: w._tick_fragments(STEP)
+	check(w.recalling > 0.3 and w.recalling < 0.7, "slips away when you leave, but not all at once")
+	_body_at(middle)
+	for i in 100: w._tick_fragments(STEP)
+	check(holder.fragments_held == 1 and w.fragments[holder.index] == [far], "and then it is yours")
 
 	print("\n--- Banshee ---")
 	_become("banshee")

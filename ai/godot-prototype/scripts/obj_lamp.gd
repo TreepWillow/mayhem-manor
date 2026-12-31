@@ -58,6 +58,7 @@ func primary(_aim: Vector3) -> void:
 	_out = Tuning.LAMP_DARK_TIME
 	if dist_to_body() <= Tuning.LAMP_RANGE:
 		world.dim_left = Tuning.LAMP_DARK_TIME
+		hit_body(Tuning.LAMP_FRIGHT)
 
 func usefulness(at: Vector3) -> float:
 	return 0.45 if _cd <= 0.0 and World.flat_dist(global_position, at) < Tuning.LAMP_RANGE else 0.0

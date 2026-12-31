@@ -90,7 +90,7 @@ func tick(delta: float) -> void:
 			var hb := me.world.host_body
 			if World.flat_dist(me.global_position, hb.global_position) <= Tuning.MANIFEST_RADIUS \
 					and me.world.open_between(me.global_position, hb.global_position):
-				hb.take_damage(Tuning.MANIFEST_DAMAGE, me)
+				hb.take_damage(Tuning.MANIFEST_DAMAGE, me, "manifest")
 
 func use(slot: int) -> void:
 	if not ready(slot):

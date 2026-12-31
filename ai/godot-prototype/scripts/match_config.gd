@@ -19,8 +19,8 @@ static var bots := 3
 static var difficulty := 1
 static var mode := "koth"
 static var map := "manor"
-## Three is over in about 13 seconds against bots; six gives ghosts a chance.
-static var fragments := 6
+## Three is over in about 13 seconds against bots, and six in 45.
+static var fragments := 8
 static var body_role := "cleric"
 static var ghost_role := "shade"
 
