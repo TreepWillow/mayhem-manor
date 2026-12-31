@@ -367,6 +367,47 @@ func _ready() -> void:
 	check(absf(ratio - 0.5) < 0.08, "half game speed runs the match at half pace (%.2f)" % ratio)
 	Tuning.GAME_SPEED = 1.0
 
+	print("\n--- remapping the controls ---")
+	var press := func(code: int, down := true):
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+	check(Binds.assign("p1", "confirm", 0, ["key", KEY_F]) == "" and Binds.prompt("confirm") == ["key", KEY_F], "a key can be changed, and the hints say so")
+	var hands := PlayerInput.new(PlayerInput.Device.KEYBOARD_WASD)
+	press.call(KEY_F)
+	hands.poll()
+	check(hands.just_pressed(PlayerInput.A_CONFIRM), "the new key works")
+	press.call(KEY_F, false)
+	press.call(KEY_SPACE)
+	hands.poll()
+	hands.poll()
+	check(not hands.pressed(PlayerInput.A_CONFIRM), "and the old one does not")
+	press.call(KEY_SPACE, false)
+	Binds.assign("p1", "up", 0, ["key", KEY_I])
+	press.call(KEY_I)
+	check(hands.move_vector().length() > 0.5, "moving can be changed too")
+	press.call(KEY_I, false)
+	check(Binds.assign("p1", "primary", 0, ["mouse", 2]) == "secondary" and Binds.of("p1", "secondary") == [["mouse", 1]], "taking another action's button swaps the two")
+	check(Binds.assign("p1", "primary", 1, ["key", KEY_I]) == "!up" and Binds.of("p1", "up") == [["key", KEY_I]], "a spare cannot leave another action with nothing")
+	check(not Binds.allowed("p1", ["key", KEY_ESCAPE]) and not Binds.allowed("p1", ["joy", 0]) and Binds.allowed("pad", ["joy", 0]), "Esc stays the way out, and a pad button is for the pad page")
+	Binds.reset()
+	check(Binds.move_name("p1") == "WASD" and Binds.prompt("primary") == ["mouse", 1], "reset puts it all back")
+	var page := ControlsPanel.new()
+	add_child(page)
+	var row: Dictionary = page._caps.filter(func(e): return e.section == "p1" and e.action == "run" and e.slot == 0)[0]
+	row.button.pressed.emit()
+	press.call(KEY_ESCAPE)
+	check(is_instance_valid(page) and page._waiting.is_empty() and Binds.prompt("run") == ["key", KEY_SHIFT], "Esc only stops waiting for a key")
+	row.button.pressed.emit()
+	press.call(KEY_G)
+	check(Binds.prompt("run") == ["key", KEY_G], "press a row, press a key, and it is changed")
+	press.call(KEY_G, false)
+	page.queue_free()
+	Binds.reset()
+
 	print("\n=====================================")
 	print("  %d checks, %d failures" % [checks, failures])
 	print("=====================================\n")

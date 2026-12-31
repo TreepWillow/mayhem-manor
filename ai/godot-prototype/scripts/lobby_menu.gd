@@ -19,6 +19,14 @@ var _frag_row: HBoxContainer
 var _frag_pick: OptionButton
 var _map_pick: OptionButton
 var _frag_note: Label
+var _bots_pick: OptionButton
+var _skill_pick: OptionButton
+var _skill_row: HBoxContainer
+var _body_pick: OptionButton
+var _body_row: HBoxContainer
+var _guest_box: VBoxContainer
+var _guest_note: Label
+var _about: Label
 var _invites: VBoxContainer
 var _invite_box: VBoxContainer
 var _invites_key := "?"
@@ -41,7 +49,7 @@ func _build() -> void:
 	var panel := Ui.panel()
 	centre.add_child(panel)
 	var col := VBoxContainer.new()
-	col.custom_minimum_size = Vector2(700, 0)
+	col.custom_minimum_size = Vector2(1120, 0)
 	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
 
@@ -50,35 +58,73 @@ func _build() -> void:
 	col.add_child(_status)
 	col.add_child(Ui.rule())
 
+	# People on the left, the match on the right: with eight in the house there is
+	# no room to stack them.
+	var sides := HBoxContainer.new()
+	sides.add_theme_constant_override("separation", 28)
+	col.add_child(sides)
+	var left := VBoxContainer.new()
+	var right := VBoxContainer.new()
+	for side in [left, right]:
+		side.add_theme_constant_override("separation", 9)
+		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		side.custom_minimum_size = Vector2(0, 380)
+		sides.add_child(side)
+	left.size_flags_stretch_ratio = 1.25
+
 	# --- who is here -------------------------------------------------------
-	col.add_child(Ui.label("Players", 15, Ui.ACCENT))
+	left.add_child(Ui.label("Players", 15, Ui.ACCENT))
 	_list = VBoxContainer.new()
 	_list.add_theme_constant_override("separation", 7)
-	col.add_child(_list)
-	col.add_child(Ui.rule())
+	left.add_child(_list)
+	left.add_child(Ui.rule())
 
 	if SteamLink.on_steam():
-		_build_invites(col)
+		_build_invites(left)
 
 	# --- host-only match rules --------------------------------------------
 	_host_box = VBoxContainer.new()
 	_host_box.add_theme_constant_override("separation", 8)
-	col.add_child(_host_box)
+	right.add_child(_host_box)
+	_guest_box = VBoxContainer.new()
+	_guest_box.add_child(Ui.label("Match", 15, Ui.ACCENT))
+	_guest_note = Ui.label("", 15)
+	_guest_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_guest_box.add_child(_guest_note)
+	right.add_child(_guest_box)
 
 	_host_box.add_child(Ui.label("Match", 15, Ui.ACCENT))
 
 	_mode_pick = OptionButton.new()
-	_mode_pick.add_item("King of the Hill  --  hold the body longest", 0)
-	_mode_pick.add_item("Memory Fragments  --  collect your set and escape", 1)
+	_mode_pick.add_item("King of the Hill", 0)
+	_mode_pick.add_item("Memory Fragments", 1)
 	_mode_pick.item_selected.connect(func(i: int):
 		Net.set_config("mode", "koth" if i == 0 else "fragments"))
 	_host_box.add_child(_row("Game mode", _mode_pick))
 
 	_map_pick = OptionButton.new()
 	for id in Maps.ORDER:
-		_map_pick.add_item("%s  --  %s" % [Maps.get_map(id).name, Maps.get_map(id).blurb])
+		_map_pick.add_item(Maps.get_map(id).name)
 	_map_pick.item_selected.connect(func(i: int): Net.set_config("map", Maps.ORDER[i]))
 	_host_box.add_child(_row("House", _map_pick))
+	_about = Ui.note("")
+	_host_box.add_child(_about)
+
+	_bots_pick = OptionButton.new()
+	_bots_pick.item_selected.connect(func(i: int): Net.set_config("bots", i))
+	_host_box.add_child(_row("NPC ghosts", _bots_pick))
+	_skill_pick = OptionButton.new()
+	for d in Match.DIFFICULTY:
+		_skill_pick.add_item(d)
+	_skill_pick.item_selected.connect(func(i: int): Net.set_config("bot_skill", i))
+	_skill_row = _row("Their temper", _skill_pick)
+	_host_box.add_child(_skill_row)
+	_body_pick = OptionButton.new()
+	_body_pick.add_item("Yes, if they earn it")
+	_body_pick.add_item("No, they stay ghosts")
+	_body_pick.item_selected.connect(func(i: int): Net.set_config("bots_body", i == 0))
+	_body_row = _row("Can they take the body?", _body_pick)
+	_host_box.add_child(_body_row)
 
 	_first_pick = OptionButton.new()
 	_first_pick.item_selected.connect(_on_first_body_picked)
@@ -181,6 +227,19 @@ func _refresh() -> void:
 		_list.add_child(_player_row(id))
 
 	_host_box.visible = Net.is_host
+	_guest_box.visible = not Net.is_host
+	var room := Net.MAX_PLAYERS - Net.count()
+	if _bots_pick.item_count != room + 1:
+		_bots_pick.clear()
+		for n in room + 1:
+			_bots_pick.add_item("None" if n == 0 else str(n))
+	var bots := Net.bots_seated()
+	_bots_pick.select(bots)
+	_skill_pick.select(Net.config.get("bot_skill", 1))
+	_body_pick.select(0 if Net.config.get("bots_body", true) else 1)
+	_skill_row.visible = bots > 0
+	_body_row.visible = bots > 0
+	_guest_note.text = _match_line(bots)
 	if _invite_box != null:          # a full house needs the room; friends can still join
 		_invite_box.visible = Net.count() < 5
 	_frag_row.visible = Net.config.get("mode", "koth") == "fragments"
@@ -188,6 +247,7 @@ func _refresh() -> void:
 	_rebuild_first_body()
 	var map: String = Net.config.get("map", "manor")
 	_map_pick.select(maxi(0, Maps.ORDER.find(map)))
+	_about.text = "%s  %s" % ["Hold the body the longest." if Net.config.get("mode", "koth") == "koth" else "Collect your memories and escape.", Maps.get_map(map).blurb]
 	var most := Maps.room_count(map)
 	if _frag_pick.item_count != most:
 		_frag_pick.clear()
@@ -202,6 +262,16 @@ func _refresh() -> void:
 	_start.visible = Net.is_host
 	_start.disabled = not Net.everyone_ready() or Net.count() < 1
 	_start.text = "Start match" if Net.everyone_ready() else "Waiting for ready"
+
+## The host's choices in words, for everybody who cannot change them.
+func _match_line(bots: int) -> String:
+	var c := Net.config
+	var out := "%s in %s." % ["King of the Hill" if c.get("mode", "koth") == "koth" else "Memory Fragments, %d each," % c.get("fragments", 3),
+		Maps.get_map(c.get("map", "manor")).name]
+	if bots > 0:
+		out += "\n\n%d NPC ghost%s, %s. They %s." % [bots, "" if bots == 1 else "s", str(Match.DIFFICULTY[c.get("bot_skill", 1)]).to_lower(),
+			"can take the body" if c.get("bots_body", true) else "never take the body"]
+	return out + "\n\nThe host chooses these."
 
 func _status_line() -> String:
 	if not Net.is_online:

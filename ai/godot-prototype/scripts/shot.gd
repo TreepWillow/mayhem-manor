@@ -124,6 +124,9 @@ func _stage(w: Node, what: String) -> void:
 	if what.begins_with("use "):
 		await _use(world, what.trim_prefix("use "))
 		return
+	if what == "win":
+		world.current_body_player.body_time = 999.0
+		return
 	if what == "body":
 		if world.current_body_player != me:
 			world.current_body_player.leave_body(Vector3.RIGHT)
@@ -134,6 +137,11 @@ func _stage(w: Node, what: String) -> void:
 		me._launch_time = 0.0
 		world._give_body_to(other)
 	me.global_position = Manor.du(800, 460)
+	if what == "mirror":
+		var glass: ObjMirror = world.objects.filter(func(o): return o is ObjMirror)[0]
+		me.global_position = glass.global_position + glass.out_dir() * 1.3
+		world.camera._process(0.0)
+		world.camera.yaw = atan2(glass.out_dir().x, glass.out_dir().z)
 	if what == "lineup":
 		get_tree().create_timer(0.2).timeout.connect(func():
 			for m in world.get_children():

@@ -39,6 +39,7 @@ static func ensure_loaded() -> void:
 	_capture_defaults()
 	if not ignore_saved:
 		load_saved()
+		Binds.load_saved()
 
 ## Snapshot the values compiled into tuning.gd, before anything overwrites them.
 ## Defaults are read from that file rather than restated here, so "Reset" cannot
@@ -48,6 +49,9 @@ static func _capture_defaults() -> void:
 		return
 	for k in knobs():
 		_defaults[k.key] = k.getter.call()
+
+static func loaded() -> bool:
+	return _loaded
 
 static func default_of(key: String) -> Variant:
 	return _defaults.get(key)
@@ -158,7 +162,7 @@ static func knobs() -> Array:
 		{
 			"key": "first_person", "label": "First-person view", "type": "bool",
 			"min": 0.0, "max": 1.0, "step": 1.0,
-			"note": "See through your own eyes instead of from behind yourself. V, or clicking the right stick, switches during a match. It only changes your screen; a shared screen stays overhead.",
+			"note": "See through your own eyes instead of from behind yourself. There is a key for it too, V unless you changed it. It only changes your screen; a shared screen stays overhead.",
 			"getter": func(): return CameraRig.FIRST_PERSON,
 			"setter": func(v): CameraRig.FIRST_PERSON = v,
 		},

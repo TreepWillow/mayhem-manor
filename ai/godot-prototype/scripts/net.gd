@@ -15,13 +15,15 @@ extends Node
 ## one and calls host_with() or join_with(). Nothing past that point can tell.
 
 ## Raise this whenever two copies of the game stop being able to play together.
-const VERSION := 1
+const VERSION := 2
 const PORT := 7717
 const MAX_PLAYERS := 8           # ai/notes: the design targets 2-8
 const SERVER_ID := 1
 
 signal lobby_changed()
 signal match_started()
+## The host took everybody back to the lobby.
+signal lobby_returned()
 signal left(reason: String)
 ## Every time a connection is dropped, by us or by them.
 signal closed()
@@ -34,6 +36,13 @@ var config := {
 	"first_body": 0,             # peer id, or 0 for random
 	"fragments": 3,
 	"seed": 0,
+	"bots": 0,                   # NPC ghosts filling empty seats
+	"bot_skill": 1,              # Match.DIFFICULTY
+	"bots_body": true,           # may one of them win the body?
+	# Decided afresh by the host each time a match starts:
+	"bot_list": [],              # [{name, body_role, ghost_role}], seated after the people
+	"starter": 0,                # player index
+	"match": 0,                  # counts up, so nothing from the last one lands in this one
 }
 
 var is_online := false
@@ -277,8 +286,11 @@ func _player_input(n: int, move: Vector2, aim: Vector2, buttons: int) -> void:
 	world.receive_input(multiplayer.get_remote_sender_id(), move, aim, buttons)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _snapshot(n: int, snap: Dictionary) -> void:
-	if world != null and not _stale(SERVER_ID, n):
+func _snapshot(n: int, squashed: PackedByteArray) -> void:
+	if world == null or _stale(SERVER_ID, n):
+		return
+	var snap: Variant = bytes_to_var(squashed.decompress_dynamic(1 << 18, FileAccess.COMPRESSION_DEFLATE))
+	if snap is Dictionary and snap.get("m", 0) == config.match:
 		world.apply_snapshot(snap)
 
 func send_input(move: Vector2, aim: Vector2, buttons: int) -> void:
@@ -287,7 +299,9 @@ func send_input(move: Vector2, aim: Vector2, buttons: int) -> void:
 
 func send_snapshot(peer: int, snap: Dictionary) -> void:
 	_sent += 1
-	_snapshot.rpc_id(peer, _sent, snap)
+	# Squashed to about a third, so that one usually fits in a single packet and is
+	# not lost whenever any one piece of it is.
+	_snapshot.rpc_id(peer, _sent, var_to_bytes(snap).compress(FileAccess.COMPRESSION_DEFLATE))
 
 # ---------------------------------------------------------------------------
 # Starting the match
@@ -298,10 +312,40 @@ func start_match() -> void:
 		return
 	# One seed, chosen once, so every peer lays out fragments identically.
 	config.seed = randi()
-	if config.first_body == 0 or not players.has(config.first_body):
-		config.first_body = ordered_ids()[randi() % players.size()]
+	config.match += 1
+	config.bot_list = _cast_bots()
+	config.starter = ordered_ids().find(config.first_body)
+	if config.starter < 0:
+		config.starter = randi() % (players.size() + (config.bot_list.size() if config.bots_body else 0))
 	_push_lobby()
 	_begin.rpc(config)          # call_local: this fires on the host too
+
+## How many NPCs there is room for next to the people who are here.
+func bots_seated() -> int:
+	return clampi(config.get("bots", 0), 0, MAX_PLAYERS - players.size())
+
+func _cast_bots() -> Array:
+	var taken := players.values().map(func(p): return p.name)
+	var names := Match.BOT_NAMES.filter(func(n): return not n in taken)
+	names.shuffle()
+	var out := []
+	for i in bots_seated():
+		out.append({"name": names[i], "body_role": Roles.body_roles().pick_random().id,
+			"ghost_role": Roles.ghost_roles().pick_random().id})
+	return out
+
+## Host: everybody back to the lobby together, to change things or go again.
+func return_to_lobby() -> void:
+	if not is_host:
+		return
+	for id in players:
+		players[id].ready = false
+	_push_lobby()
+	_return.rpc()
+
+@rpc("authority", "call_local", "reliable")
+func _return() -> void:
+	lobby_returned.emit()
 
 ## Signals rather than changing the scene itself: whoever is showing the lobby
 ## owns that, and it keeps the start path drivable from a test.

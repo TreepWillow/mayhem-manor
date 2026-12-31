@@ -43,7 +43,7 @@ func _process(delta: float) -> void:
 		if world.log_lines[i].t <= 0.0:
 			world.log_lines.remove_at(i)
 	_help -= delta
-	var h := Input.is_key_pressed(KEY_H)
+	var h := Binds.down("p1", "help")
 	if h and not _h_held:
 		_help = 0.0 if _help > 0.0 else 600.0
 	_h_held = h
@@ -85,24 +85,42 @@ func _meter(r: Rect2, f: float, col: Color, scar := 0.0) -> void:
 		_panel.draw_rect(Rect2(r.position + Vector2(2, 1.5), Vector2(maxf(r.size.x * f - 4.0, 0.0), r.size.y * 0.3)),
 			Color(1, 1, 1, 0.20))
 
-func _key(at: Vector2, key: String, what: String, live := true) -> float:
-	var w := maxf(_width(key, 13) + 14.0, 26.0)
+## `key` is a bind from Binds, drawn as its cap or as a mouse, or plain words.
+func _key(at: Vector2, key: Variant, what: String, live := true) -> float:
+	var w := Binds.width(key)
 	var a := 1.0 if live else 0.4
-	_panel.draw_style_box(Ui.flat(Color(0.93, 0.87, 0.75, 0.92 * a), Color(0.35, 0.22, 0.12, a), 2, 5, 0),
-		Rect2(at, Vector2(w, 25)))
-	_panel.draw_string(Ui.body_font(), at + Vector2(0, 18), key, HORIZONTAL_ALIGNMENT_CENTER, w, 13, Color(0.12, 0.07, 0.05, a))
+	Binds.draw(_panel, at, key, a)
 	_text(at + Vector2(w + 8, 18), what, 15, Color(PAPER.r, PAPER.g, PAPER.b, a))
 	return w + 8.0 + _width(what, 15) + 24.0
 
 ## Offered with the other hints, until those have been read.
 func _view_key() -> Array:
-	return [["V", "Third person" if CameraRig.FIRST_PERSON else "First person", true]] if _help > 0.0 else []
+	return [[Binds.prompt("view"), "Third person" if CameraRig.FIRST_PERSON else "First person", true]] if _help > 0.0 else []
 
 ## A centred row of [key, what, live].
 func _keys(y: float, items: Array) -> void:
+	_rows = 1
+	var room := _panel.size.x - 2.0 * 275.0          # between your Sanity and the floor plan
+	if items.size() > 3 and _span(items) + 32.0 > room:
+		_rows = 2
+		var half := 1
+		while _span(items.slice(0, half + 1)) < _span(items) * 0.55:
+			half += 1
+		_row_of_keys(y - 43.0, items.slice(0, half))
+		_row_of_keys(y, items.slice(half))
+		return
+	_row_of_keys(y, items)
+
+var _rows := 1
+
+func _span(items: Array) -> float:
 	var total := -24.0
 	for k in items:
-		total += maxf(_width(k[0], 13) + 14.0, 26.0) + 8.0 + _width(k[1], 15) + 24.0
+		total += Binds.width(k[0]) + 8.0 + _width(k[1], 15) + 24.0
+	return total
+
+func _row_of_keys(y: float, items: Array) -> void:
+	var total := _span(items)
 	var x := (_panel.size.x - total) / 2.0
 	_card(Rect2(x - 16, y - 8, total + 32, 41))
 	for k in items:
@@ -124,6 +142,7 @@ func _draw_hud() -> void:
 		_draw_shared_strip()
 	if world.winner != null:
 		_draw_win(me)
+		_offer_again()
 
 ## The single most important number on screen.
 func _draw_body_bar(me: Player) -> void:
@@ -166,7 +185,7 @@ func _draw_race(me: Player) -> void:
 ## How close each player is to winning outright.
 func _draw_progress(me: Player) -> void:
 	var frag := world.mode() == "fragments"
-	var order := world.players.duplicate()
+	var order := world.players.filter(func(p): return not p.gone() and world.may_hold_body(p))
 	var score := func(p: Player) -> float:
 		return float(p.fragments_held) / maxf(world.fragment_target, 1.0) if frag \
 			else p.body_time / Tuning.WIN_BODY_SECONDS
@@ -211,7 +230,7 @@ func _draw_verbs(me: Player) -> void:
 		Player.State.BODY:
 			var hb := world.host_body
 			var cd := hb.dodge_cooldown()
-			_keys(y, [["WASD", "Run", true], ["Space", "Dodge" if cd <= 0.0 else "Dodge  %.1f" % cd, cd <= 0.0]] + _view_key())
+			_keys(y, [[Binds.move_name("p1"), "Run", true], [Binds.prompt("confirm"), "Dodge" if cd <= 0.0 else "Dodge  %.1f" % cd, cd <= 0.0]] + _view_key())
 			if hb.invulnerable() and world.camera.first_person():      # the bubble is round you, so you cannot see it
 				_panel.draw_arc(c, 24.0, 0, TAU, 48, Color(0.65, 0.88, 1.0, 0.8), 3.0, true)
 			if cd > 0.0:
@@ -223,10 +242,10 @@ func _draw_verbs(me: Player) -> void:
 			if o != null:
 				var v := o.verbs()
 				var keys := []
-				if v[0] != "--": keys.append(["LMB", v[0], o.is_ready()])
-				if v[1] != "--": keys.append(["RMB", v[1], true])
-				if o is ObjWalker and (o as ObjWalker).walking(): keys.append(["WASD", "Walk", true])
-				keys.append(["Space", "Leave", o.can_release()])
+				if v[0] != "--": keys.append([Binds.prompt("primary"), v[0], o.is_ready()])
+				if v[1] != "--": keys.append([Binds.prompt("secondary"), v[1], true])
+				if o is ObjWalker and (o as ObjWalker).walking(): keys.append([Binds.move_name("p1"), "Walk", true])
+				keys.append([Binds.prompt("confirm"), "Leave", o.can_release()])
 				_keys(y, keys + _view_key())
 				if not o.status.is_empty() and not o.is_ready():
 					_text(c + Vector2(-150, 46), o.status, 15, PAPER, Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, 300)
@@ -234,9 +253,9 @@ func _draw_verbs(me: Player) -> void:
 		_:
 			_panel.draw_circle(c, 2.0, Color(1, 1, 1, 0.5))
 			var near := world.offered
-			var items := [["WASD", "Drift", true], ["Shift", "Rush (leaves dust)", true]]
+			var items := [[Binds.move_name("p1"), "Drift" if not near is ObjMirror else "Into the glass to travel", true], [Binds.prompt("run"), "Rush (leaves dust)", true]]
 			if near != null:
-				items.push_front(["Space", "Possess the %s" % near.display_name.to_lower(), true])
+				items.push_front([Binds.prompt("confirm"), "Possess the %s" % near.display_name.to_lower(), true])
 			_keys(y, items + _view_key())
 			_help_line("You are a ghost. Pass through walls, find the glowing body, and climb into furniture on its path.")
 	if me.state != Player.State.BODY:
@@ -250,7 +269,7 @@ func _draw_verbs(me: Player) -> void:
 func _help_line(s: String) -> void:
 	if _help <= 0.0:
 		return
-	_text(Vector2(0, _panel.size.y - 78), s, 14, Color(PAPER.r, PAPER.g, PAPER.b, 0.85 * clampf(_help, 0.0, 1.0)),
+	_text(Vector2(0, _panel.size.y - 78 - 43 * (_rows - 1)), s, 14, Color(PAPER.r, PAPER.g, PAPER.b, 0.85 * clampf(_help, 0.0, 1.0)),
 		Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, _panel.size.x)
 
 func _reticle(c: Vector2, col: Color) -> void:
@@ -354,10 +373,13 @@ func _draw_shared_strip() -> void:
 		_text(Vector2(x + 14, y + 17), "%s  %s" % [p.label(), what], 13, p.color.lerp(Color.WHITE, 0.35))
 		_meter(Rect2(x + 14, y + 25, w - 28, 7), p.sanity / Tuning.SANITY_MAX, p.color)
 		x += w
-	_text(Vector2(0, _panel.size.y - 24), "P1  WASD + mouse, Space possess/dodge, LMB/RMB abilities, Shift run", 12,
-		Color(1, 1, 1, 0.55), Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, _panel.size.x)
-	_text(Vector2(0, _panel.size.y - 8), "P2  Arrows, M possess/dodge, . and , abilities, / run", 12,
-		Color(1, 1, 1, 0.55), Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, _panel.size.x)
+	var row := _panel.size.y - 24
+	for sec in [["p1", "P1", " + mouse"], ["p2", "P2", ""]]:
+		var say := func(a: String) -> String: return Binds.text(Binds.of(sec[0], a)[0])
+		_text(Vector2(0, row), "%s  %s%s,  %s possess/dodge,  %s and %s abilities,  %s run" % [sec[1], Binds.move_name(sec[0]), sec[2],
+			say.call("confirm"), say.call("primary"), say.call("secondary"), say.call("run")], 12,
+			Color(1, 1, 1, 0.55), Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, _panel.size.x)
+		row += 16
 
 func _draw_win(me: Player) -> void:
 	var s := _panel.size
@@ -368,4 +390,48 @@ func _draw_win(me: Player) -> void:
 	_text(Vector2(0, s.y / 2 + 22), "escaped through the front door" if world.mode() == "fragments"
 		else "held the body for %d seconds" % int(Tuning.WIN_BODY_SECONDS), 20, PAPER, Ui.head_font(),
 		HORIZONTAL_ALIGNMENT_CENTER, s.x)
-	_keys(s.y / 2 + 60, [["Esc", "Menu", true]] if Net.is_online else [["R", "Play again", true], ["Esc", "Menu", true]])
+
+var _again: HBoxContainer
+
+## Buttons under the result. They start asleep, because the match can end in the
+## middle of somebody hammering the key that would press them.
+func _offer_again() -> void:
+	if _again != null:
+		return
+	_again = HBoxContainer.new()
+	_again.alignment = BoxContainer.ALIGNMENT_CENTER
+	_again.add_theme_constant_override("separation", 12)
+	_again.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_again.anchor_top = 0.5
+	_again.anchor_bottom = 0.5
+	_again.offset_top = 52
+	_again.offset_bottom = 98
+	add_child(_again)
+	if Net.is_online and not Net.is_host:
+		_again.add_child(Ui.label("Waiting for the host to start another match...", 17))
+	elif Net.is_online:
+		_add_again("Play again", Net.start_match)
+		_add_again("Back to the lobby", Net.return_to_lobby)
+	else:
+		_add_again("Play again", func(): get_tree().reload_current_scene())
+	_add_again("Quit to menu", func(): world.quit_to_menu())
+	await get_tree().create_timer(1.0, true, false, true).timeout
+	if not is_inside_tree():
+		return
+	var first := true
+	for b in _again.get_children():
+		if b is Button:
+			b.disabled = false
+			if first:
+				b.grab_focus()
+			first = false
+
+func _add_again(text: String, what: Callable) -> void:
+	var b := Ui.button(text)
+	b.custom_minimum_size = Vector2(210, 44)
+	b.disabled = true
+	b.pressed.connect(what)
+	_again.add_child(b)
+
+func _input(event: InputEvent) -> void:
+	Binds.note_device(event)

@@ -51,6 +51,9 @@ func _ready() -> void:
 	Net.match_started.connect(func():
 		if Net.is_host and lobby != 0:
 			api.setLobbyJoinable(lobby, false))
+	Net.lobby_returned.connect(func():
+		if Net.is_host and lobby != 0:
+			api.setLobbyJoinable(lobby, true))
 	# Accepting an invite with the game closed makes Steam start it like this.
 	var args := OS.get_cmdline_args()
 	var i := args.find("+connect_lobby")

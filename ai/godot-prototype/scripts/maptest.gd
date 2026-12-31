@@ -294,6 +294,36 @@ func _nursery_objects() -> void:
 		wrong = wrong and nearest.call().extra != mirror.extra
 	check(wrong, "with a ghost inside it leads somewhere else")
 
+	# ...and for ghosts
+	ghost.release_object()
+	ghost.input = PlayerInput.new(PlayerInput.Device.NETWORK)
+	_body_to(_ahead(mirror, 3.0))
+	var body_was := w.host_body.global_position
+	var drift := func(m: ObjMirror, going: float):
+		ghost.global_position = _ahead(m, 0.45)
+		ghost.input.net_move = m.out_dir() * going
+		m._process(STEP)
+	var ghost_at := func() -> ObjMirror:
+		for o in w.objects:
+			if o is ObjMirror and World.flat_dist(o.global_position, ghost.global_position) < 1.4:
+				return o
+		return null
+	ghost.warp_cd = 0.0
+	drift.call(mirror, 0.0)
+	check(ghost_at.call() == mirror, "a ghost can hang about in front of a mirror")
+	drift.call(mirror, -1.0)
+	check(ghost_at.call() != mirror and ghost_at.call().extra == mirror.extra, "drifting into the glass takes it to the partner")
+	check(w.host_body.global_position == body_was, "and leaves the body where it was")
+	drift.call(ghost_at.call(), -1.0)
+	check(ghost_at.call().extra == mirror.extra and ghost.warp_cd > 0.0, "it is not thrown straight back either")
+	ghost.global_position = _ahead(mirror, -0.3)
+	ghost.warp_cd = 0.0
+	ghost.input.net_move = mirror.out_dir()
+	mirror._process(STEP)
+	check(ghost.global_position.distance_to(_ahead(mirror, -0.3)) < 0.01, "coming through the wall behind one is not using it")
+	ghost.global_position = mirror.global_position
+	check(ghost.nearest_possessable() == mirror, "and it can still be possessed (%s, %s)" % [ghost.nearest_possessable(), mirror.occupant])
+
 	# Painting
 	var pic: ObjPainting = _first(ObjPainting)
 	_haunt(pic)

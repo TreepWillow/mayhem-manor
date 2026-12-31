@@ -5,7 +5,7 @@ extends RefCounted
 ##
 ## Godot's InputMap does not handle "the same action on four different gamepads"
 ## without a lot of duplicated actions, so the prototype reads raw device state
-## and does its own edge detection instead.
+## and does its own edge detection instead. Which button is which is up to Binds.
 ##
 ## Everything comes out as a Vector3 on the XZ plane. Stick and key axes map
 ## straight through -- screen-right is +X, screen-down is +Z -- because the
@@ -18,6 +18,8 @@ const A_PRIMARY := 1
 const A_SECONDARY := 2
 const A_RUN := 3
 const A_COUNT := 4
+## The same four, as scripts/binds.gd names them.
+const ACTIONS := ["confirm", "primary", "secondary", "run"]
 
 var device: int
 var label: String
@@ -28,6 +30,10 @@ var label: String
 var net_move := Vector3.ZERO
 var net_aim := Vector3.RIGHT
 var net_buttons := 0
+
+## Would this player step through that mirror if they walked into it?
+func wants_mirror(_m: ObjMirror) -> bool:
+	return true
 
 ## Set by the camera when this player has it to themselves. Movement and aim
 ## are then relative to where the camera looks, and a gamepad works alongside
@@ -57,30 +63,15 @@ func poll() -> void:
 			for i in A_COUNT:
 				_held[i] = (net_buttons & (1 << i)) != 0
 		Device.KEYBOARD_WASD:
-			_held[A_CONFIRM] = Input.is_key_pressed(KEY_SPACE)
-			_held[A_PRIMARY] = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-			_held[A_SECONDARY] = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-			_held[A_RUN] = Input.is_key_pressed(KEY_SHIFT)
-			if third_person:
-				var pad := _any_pad()
-				if pad >= 0:
-					_held[A_CONFIRM] = _held[A_CONFIRM] or Input.is_joy_button_pressed(pad, JOY_BUTTON_A)
-					_held[A_PRIMARY] = _held[A_PRIMARY] or Input.is_joy_button_pressed(pad, JOY_BUTTON_X) \
-						or Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT) > 0.4
-					_held[A_SECONDARY] = _held[A_SECONDARY] or Input.is_joy_button_pressed(pad, JOY_BUTTON_Y) \
-						or Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT) > 0.4
-					_held[A_RUN] = _held[A_RUN] or Input.is_joy_button_pressed(pad, JOY_BUTTON_LEFT_STICK) \
-						or Input.is_joy_button_pressed(pad, JOY_BUTTON_RIGHT_SHOULDER)
+			var pad := _any_pad() if third_person else -1
+			for i in A_COUNT:
+				_held[i] = Binds.down("p1", ACTIONS[i]) or (pad >= 0 and Binds.down("pad", ACTIONS[i], pad))
 		Device.KEYBOARD_ARROWS:
-			_held[A_CONFIRM] = Input.is_key_pressed(KEY_M)
-			_held[A_PRIMARY] = Input.is_key_pressed(KEY_PERIOD)
-			_held[A_SECONDARY] = Input.is_key_pressed(KEY_COMMA)
-			_held[A_RUN] = Input.is_key_pressed(KEY_SLASH)
+			for i in A_COUNT:
+				_held[i] = Binds.down("p2", ACTIONS[i])
 		_:
-			_held[A_CONFIRM] = Input.is_joy_button_pressed(device, JOY_BUTTON_A)
-			_held[A_PRIMARY] = Input.is_joy_button_pressed(device, JOY_BUTTON_X)
-			_held[A_SECONDARY] = Input.is_joy_button_pressed(device, JOY_BUTTON_Y)
-			_held[A_RUN] = Input.get_joy_axis(device, JOY_AXIS_TRIGGER_RIGHT) > 0.4
+			for i in A_COUNT:
+				_held[i] = Binds.down("pad", ACTIONS[i], device)
 
 	var mv := move_vector()
 	if mv.length_squared() > 0.01:
@@ -102,8 +93,7 @@ func move_vector() -> Vector3:
 	var v := Vector2.ZERO
 	match device:
 		Device.KEYBOARD_WASD:
-			v.x = float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
-			v.y = float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))
+			v = Binds.move("p1")
 			if third_person:
 				var pad := _any_pad()
 				if pad >= 0:
@@ -113,8 +103,7 @@ func move_vector() -> Vector3:
 				v = v.limit_length(1.0)
 				return Basis(Vector3.UP, look_yaw) * Vector3(v.x, 0.0, v.y)
 		Device.KEYBOARD_ARROWS:
-			v.x = float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
-			v.y = float(Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_UP))
+			v = Binds.move("p2")
 		_:
 			v.x = Input.get_joy_axis(device, JOY_AXIS_LEFT_X)
 			v.y = Input.get_joy_axis(device, JOY_AXIS_LEFT_Y)

@@ -56,6 +56,8 @@ func _build() -> void:
 	_add_button("Settings", _open_settings)
 	if not Net.is_online:
 		_add_button("Restart match", _restart)
+	elif Net.is_host:
+		_add_button("End match, back to the lobby", Net.return_to_lobby)
 	_add_button("Quit to menu", _to_menu)
 	_add_button("Quit to desktop", func(): get_tree().quit())
 
@@ -112,10 +114,7 @@ func _restart() -> void:
 	get_tree().reload_current_scene()
 
 func _to_menu() -> void:
-	get_tree().paused = false
-	if Net.is_online:
-		Net.leave()
-	get_tree().change_scene_to_file(MENU_SCENE)
+	world.quit_to_menu()
 
 # ---------------------------------------------------------------------------
 # Input

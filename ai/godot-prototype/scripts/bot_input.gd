@@ -37,6 +37,7 @@ var _think := 0.0
 # --- ghost ---
 var target: Possessable = null
 var _run := false
+var _via: ObjMirror = null     # the mirror we mean to walk into, if that is quicker
 var _hold_fire := 0.0          # a beat between "I could hit them" and doing it
 var _useless := 0.0            # how long this furniture has had nothing to do
 var _patience := 2.0
@@ -63,6 +64,10 @@ func _init(p_world: World, difficulty: int) -> void:
 
 func move_vector() -> Vector3:
 	return _move
+
+## Ghosts cut through walls, so a bot is forever brushing past mirrors by accident.
+func wants_mirror(m: ObjMirror) -> bool:
+	return m == _via
 
 func aim_dir(_origin: Vector3, _cam: Camera3D) -> Vector3:
 	return _aim
@@ -100,6 +105,7 @@ func _ghost(delta: float) -> void:
 			or not target.can_possess():
 		target = _pick_target()
 		_run = randf() < skill.run
+		_via = _shortcut(target) if target != null else null
 	if target == null:
 		_move = Vector3.ZERO
 		return
@@ -120,9 +126,29 @@ func _ghost(delta: float) -> void:
 		_patience = randf_range(1.2, 3.0)
 	else:
 		_move = to.normalized()
+		if _via != null and is_instance_valid(_via) and _via.occupant == null and me.warp_cd <= 0.0:
+			# Round to the front of the glass, then into it.
+			var front := World.flat(_via.global_position + _via.out_dir() * 0.9 - me.global_position)
+			var off := World.flat(me.global_position - _via.global_position)
+			var lined_up := off.dot(_via.out_dir()) > 0.0 and absf(off.dot(Vector3(_via.out_dir().z, 0, -_via.out_dir().x))) < 0.3 and off.length() < 1.3
+			_move = -_via.out_dir() if lined_up else front.normalized()
 		# Running gets there first but leaves dust pointing at the trap, so a
 		# canny ghost walks the last stretch.
 		_want[A_RUN] = _run and gap > 2.0
+
+## The mirror that gets a ghost to `o` sooner than drifting straight there, if any.
+func _shortcut(o: Possessable) -> ObjMirror:
+	var best: ObjMirror = null
+	var least := World.flat_dist(me.global_position, o.global_position) * 0.75 - 2.0
+	for m in world.objects:
+		if not (is_instance_valid(m) and m is ObjMirror) or m.occupant != null or m == o:
+			continue
+		for n in (m as ObjMirror)._mirrors(true):
+			var d := World.flat_dist(me.global_position, m.global_position) + World.flat_dist(n.global_position, o.global_position)
+			if d < least:
+				least = d
+				best = m
+	return best
 
 func _body_velocity() -> Vector3:
 	return World.flat(world.host_body.velocity)

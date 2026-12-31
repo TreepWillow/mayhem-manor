@@ -1,11 +1,11 @@
 class_name ObjMirror
 extends Possessable
 
-## Mirror -- the body's fast travel. Each belongs to a pair of one colour, fixed
-## every match, so the network can be learned.
+## Mirror -- fast travel, for the body and for ghosts. Each belongs to a pair of
+## one colour, fixed every match, so the network can be learned.
 ##
 ## A ghost inside one has nothing to press: being there is the ability. The
-## mirror still works, but it throws the body out of some OTHER mirror. The
+## mirror still works, but it throws whoever uses it out of some OTHER mirror. The
 ## glass visibly sickens while that is so -- a body that looks will not step in.
 
 const TONES := {"red": Color(1.0, 0.18, 0.20), "blue": Color(0.22, 0.45, 1.0), "green": Color(0.20, 0.95, 0.45)}
@@ -76,19 +76,34 @@ func _mirrors(partner: bool) -> Array:
 	return world.objects.filter(func(o): return is_instance_valid(o) and o is ObjMirror and o != self \
 		and ((o as ObjMirror).extra == extra) == partner)
 
+## Where this one leads right now: its partner, or anywhere else while haunted.
+func _exit() -> ObjMirror:
+	var go: Array = _mirrors(occupant == null)
+	if go.is_empty():
+		go = _mirrors(true)
+	return go.pick_random() if not go.is_empty() else null
+
+## You have to mean it: right up against the glass, and walking into it.
+func _walking_in(at: Vector3, going: Vector3, least: float) -> bool:
+	var to := World.flat(at - global_position)
+	var off := to.dot(out_dir())
+	var side := absf(to.dot(Vector3(out_dir().z, 0, -out_dir().x)))
+	return off > 0.0 and off < 0.62 and side < 0.5 and going.dot(out_dir()) < -least
+
 func _process(delta: float) -> void:
-	if world.is_server and world.warp_cd <= 0.0 and world.winner == null:
-		var to := World.flat(body().global_position - global_position)
-		var off := to.dot(out_dir())
-		var side := absf(to.dot(Vector3(out_dir().z, 0, -out_dir().x)))
-		# You have to mean it: right up against the glass, and walking into it.
-		if off > 0.0 and off < 0.62 and side < 0.5 and body().velocity.dot(out_dir()) < -0.5:
-			var go: Array = _mirrors(occupant == null)
-			if go.is_empty():
-				go = _mirrors(true)
-			if not go.is_empty():
-				var o: ObjMirror = go.pick_random()
-				world.warp_body(o.global_position + o.out_dir() * 1.25)
+	if world.is_server and world.warp_cd <= 0.0 and world.winner == null \
+			and _walking_in(body().global_position, body().velocity, 0.5):
+		var to := _exit()
+		if to != null:
+			world.warp_body(to.global_position + to.out_dir() * 1.25)
+	if world.is_server and world.winner == null:
+		for p in world.players:
+			if p.state == Player.State.GHOST and p.warp_cd <= 0.0 and _walking_in(p.global_position, p.input.move_vector(), 0.2) \
+					and p.input.wants_mirror(self):
+				var to := _exit()
+				if to != null:
+					p.warp_cd = Tuning.GHOST_WARP_COOLDOWN
+					p.global_position = World.flat(to.global_position + to.out_dir() * 1.25)
 	_sick = move_toward(_sick, 1.0 if is_haunted() else 0.0, delta * 2.5)
 	_swirl.set_instance_shader_parameter("sick", _sick)
 	_light.light_color = tone().lerp(Color(0.55, 1.0, 0.25), _sick)

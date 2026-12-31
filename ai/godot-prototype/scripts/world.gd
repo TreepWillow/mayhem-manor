@@ -80,6 +80,8 @@ func _ready() -> void:
 	Net.world = self
 	if Net.is_online:
 		Net.left.connect(_on_host_gone)
+		Net.match_started.connect(_go_on.bind("res://scenes/main.tscn"))
+		Net.lobby_returned.connect(_go_on.bind("res://scenes/lobby.tscn"))
 	# One seed from the lobby, so every peer's manor and any randomised match
 	# state line up. Offline it is just a fresh shuffle.
 	if Net.is_online:
@@ -299,12 +301,8 @@ func time_scale_at(pos: Vector3) -> float:
 
 func _start_first_possession() -> void:
 	var first: Player = players[randi() % players.size()]
-	# The lobby may have named who starts with it.
-	if Net.is_online and Net.config.get("first_body", 0) != 0:
-		for p in players:
-			if p.peer_id == Net.config.first_body:
-				first = p
-				break
+	if Net.is_online:          # decided in the lobby
+		first = players[clampi(Net.config.get("starter", 0), 0, players.size() - 1)]
 	_give_body_to(first)
 	push_log("%s %s with the body" % [first.label(), vb(first, "starts", "start")])
 
@@ -329,7 +327,7 @@ func eject_body() -> void:
 	var best_dist := INF
 
 	for p in players:
-		if p == old or p.gone():
+		if p == old or p.gone() or not may_hold_body(p):
 			continue
 		var dmg := p.damage_dealt
 		var dist := flat_dist(p.global_position, host_body.global_position)
@@ -370,6 +368,10 @@ func eject_body() -> void:
 		% [best.label(), vb(best, "takes", "take"), old.label().to_lower() if old.nick == "You" else old.label(), how])
 	_give_body_to(best)
 
+## The lobby can keep NPCs as ghosts for good.
+func may_hold_body(p: Player) -> bool:
+	return not (Net.is_online and p.is_bot and not Net.config.get("bots_body", true))
+
 ## Host: somebody quit or lost their connection. The match goes on without them,
 ## and the body does not wait for a player who is not coming back.
 func player_left(peer: int) -> void:
@@ -382,6 +384,18 @@ func player_left(peer: int) -> void:
 		push_log("%s left the match" % p.lobby_name)
 		if p == current_body_player:
 			eject_body()
+
+## The host has moved everybody on: another match, or back to the lobby.
+func _go_on(scene: String) -> void:
+	if get_tree().current_scene == self:
+		get_tree().paused = false
+		get_tree().change_scene_to_file(scene)
+
+func quit_to_menu() -> void:
+	get_tree().paused = false
+	if Net.is_online:
+		Net.leave()
+	get_tree().change_scene_to_file(PauseMenu.MENU_SCENE)
 
 ## A client whose host has gone has nothing left to draw.
 func _on_host_gone(reason: String) -> void:
@@ -583,7 +597,7 @@ func _snapshot_for(peer: int) -> Dictionary:
 		"b": [host_body.global_position.x, host_body.global_position.z,
 			body_idx, host_body.invulnerable()],
 		"p": ps, "o": os, "k": ks, "d": ds, "w": win_idx,
-		"f": fs, "ft": fragment_target, "bf": bfs, "dm": dim_left,
+		"f": fs, "ft": fragment_target, "bf": bfs, "dm": dim_left, "m": Net.config.match,
 	}
 
 func _player_for_peer(peer: int) -> Player:
@@ -945,13 +959,14 @@ func _build_bot_match() -> void:
 			p.setup(self, i, bot)
 			bot.me = p
 			p.nick = names[i - humans]
+			p.is_bot = true
 			p.body_role_id = Roles.body_roles().pick_random().id
 			p.ghost_role_id = Roles.ghost_roles().pick_random().id
 		p.position = _spawn(i)
 		players.append(p)
 		add_child(p)
 
-## Online: exactly one player per peer, in the lobby's order, so every peer
+## Online: one player per peer, in the lobby's order, then any NPCs, so every peer
 ## agrees on who is P1 without replicating it. Only the local one reads a
 ## keyboard; the rest are fed from the network on the host and are inert on
 ## clients.
@@ -967,7 +982,23 @@ func _build_online_players() -> void:
 		p.body_role_id = Net.players[id].get("body_role", "")
 		p.ghost_role_id = Net.players[id].get("ghost_role", "")
 		p.lobby_name = Net.players[id].name
+		p.nick = "You" if id == Net.local_id() else p.lobby_name
 		p.position = _spawn(i)
+		players.append(p)
+		add_child(p)
+	# NPCs sit after the people. The host plays them; to a client they are one
+	# more ghost that the network moves.
+	for b in Net.config.get("bot_list", []):
+		var p := Player.new()
+		var bot := BotInput.new(self, Net.config.get("bot_skill", 1)) if is_server else null
+		p.setup(self, players.size(), bot if bot != null else PlayerInput.new(PlayerInput.Device.NETWORK))
+		if bot != null:
+			bot.me = p
+		p.is_bot = true
+		p.nick = b.name
+		p.body_role_id = b.body_role
+		p.ghost_role_id = b.ghost_role
+		p.position = _spawn(players.size())
 		players.append(p)
 		add_child(p)
 

@@ -117,9 +117,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var m := event as InputEventMouseMotion
 		yaw -= m.relative.x * 0.0026 * SENSITIVITY
 		pitch = clampf(pitch - m.relative.y * 0.0022 * SENSITIVITY, _pitch_limits().x, _pitch_limits().y)
-	elif _capturing() and event.is_pressed() and not event.is_echo() \
-			and ((event is InputEventKey and (event as InputEventKey).keycode == KEY_V) \
-			or (event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_RIGHT_STICK)):
+	elif _capturing() and (Binds.hit(event, "p1", "view") or Binds.hit(event, "pad", "view")):
 		FIRST_PERSON = not FIRST_PERSON
 		Settings.save()
 
@@ -264,7 +262,7 @@ func _look_out(me: Player, delta: float) -> void:
 			var q := PhysicsRayQueryParameters3D.create(at, at + fwd * 1.3, 2)
 			if not world.get_world_3d().direct_space_state.intersect_ray(q).is_empty():
 				_turn_to(o.faces())
-	elif head == world.host_body and jump.length() - _eye_lag.length() > 2.5 and first_person():
+	elif (head == world.host_body or head == me) and jump.length() - _eye_lag.length() > 2.5 and first_person():
 		# Stepped through a mirror or a painting: come out of it facing forwards.
 		for p in world.objects:
 			if is_instance_valid(p) and (p is ObjMirror or p is ObjPainting) and World.flat_dist(p.global_position, at) < 2.2:

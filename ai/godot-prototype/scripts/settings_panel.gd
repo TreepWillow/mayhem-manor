@@ -39,10 +39,16 @@ func _ready() -> void:
 	col.add_child(Ui.note(
 		"Changes apply straight away and are remembered. Below the first few, these "
 		+ "are the balance numbers playtests exist to argue with."))
+	var controls := Ui.button("Controls: change keys and buttons")
+	controls.pressed.connect(func():
+		var page := ControlsPanel.new()
+		page.closed.connect(controls.grab_focus)
+		add_child(page))
+	col.add_child(controls)
 	col.add_child(Ui.rule())
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 400)
+	scroll.custom_minimum_size = Vector2(0, 355)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(scroll)

@@ -22,6 +22,9 @@ var input: PlayerInput
 ## ai/notes/Lobby and Match Settings.md -- they are not re-picked on possession.
 var peer_id := 0
 var lobby_name := ""
+var is_bot := false
+## Seconds before this ghost may step through another mirror.
+var warp_cd := 0.0
 ## Shown instead of "P1" when set: "You" and the bots' names in a solo match.
 var nick := ""
 var body_role_id := ""
@@ -127,6 +130,7 @@ func _process(delta: float) -> void:
 
 func _tick_ghost(delta: float) -> void:
 	sanity = minf(Tuning.SANITY_MAX, sanity + regen_rate() * delta)
+	warp_cd = maxf(0.0, warp_cd - delta)
 
 	var running := input.pressed(PlayerInput.A_RUN)
 	var speed := Tuning.GHOST_RUN_SPEED if running else Tuning.GHOST_WALK_SPEED
@@ -287,6 +291,23 @@ func model() -> GhostModel:
 func pace() -> float:
 	return _vel.length()
 
+## Seen by other ghosts only. The body learns nothing about ghosts from a mirror.
+func _show_warp(was: Vector3) -> void:
+	if state != State.GHOST or _was_state != State.GHOST or was.distance_to(_shown) < 2.5 or _avatar_hidden():
+		return
+	var ends := []
+	for at in [was, _shown]:
+		for o in world.objects:
+			if is_instance_valid(o) and o is ObjMirror and World.flat_dist(o.global_position, at) < 2.2:
+				ends.append([at, (o as ObjMirror).tone()])
+				break
+	if ends.size() < 2:
+		return
+	for e in ends:
+		Sfx.at("warp", e[0], -6.0, 0.0)
+		Fx.ring(world, e[0], e[1], 1.8, 0.45)
+		Fx.burst(world, e[0] + Vector3(0, 1.1, 0), e[1], 24, 3.5, 0.15, 0.7, 1.0)
+
 ## The object this player is inside, on a client as well as the host.
 func possessed_view() -> Possessable:
 	if possessed != null and is_instance_valid(possessed):
@@ -302,6 +323,7 @@ func _update_avatar(delta: float) -> void:
 		_shown = global_position
 	else:
 		_shown = _shown.lerp(global_position, 1.0 - exp(-16.0 * delta))
+	_show_warp(was)
 	if was.distance_to(_shown) < 3.0 and delta > 0.0:
 		_vel = _vel.lerp((_shown - was) / delta, 1.0 - exp(-12.0 * delta))
 
