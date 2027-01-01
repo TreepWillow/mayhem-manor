@@ -50,21 +50,45 @@ func cost(slot: int) -> float:
 		"wraith": return Tuning.MANIFEST_COST
 	return 0.0
 
+## While looking round before the match, only what gets you about.
+func waits(slot: int) -> bool:
+	return me.world.prep > 0.0 and (slot == SECONDARY or not me.ghost_role_id in ["shade", "wraith"])
+
 func ready(slot: int) -> bool:
+	if waits(slot):
+		return false
 	if not has(slot) or cd[slot] > 0.0 or manifest > 0.0 or me.sanity < cost(slot) + Tuning.SANITY_FLOOR:
 		return false
 	return me.ghost_role_id != "poltergeist" or slot == SECONDARY or charges > 0
 
-## What the HUD says next to each button.
+## What the HUD says under its name: what it does, or why it will not.
 func hint(slot: int) -> String:
-	var s: String = names()[slot]
-	if me.ghost_role_id == "poltergeist" and slot == PRIMARY:
-		var o := haunt_target()
-		s = "Haunt the %s" % o.display_name.to_lower() if o != null else "Haunt"
-		return s + "  %d/%d" % [charges, Tuning.HAUNT_CHARGES]
+	if waits(slot):
+		return "When the match begins"
 	if cd[slot] > 0.0:
-		return s + "  %.1f" % cd[slot]
-	return s + ("  (%d Sanity)" % int(cost(slot)) if cost(slot) > 0.0 else "")
+		return "Ready in %.1f" % cd[slot]
+	var price := "%d Sanity. " % int(cost(slot)) if cost(slot) > 0.0 else ""
+	if cost(slot) > 0.0 and me.sanity < cost(slot) + Tuning.SANITY_FLOOR:
+		return "Needs %d Sanity" % int(cost(slot) + Tuning.SANITY_FLOOR)
+	match me.ghost_role_id:
+		"shade":
+			return ["Jump to where you point", price + "Hunts the body and strikes once"][slot]
+		"wraith":
+			return ["A burst of speed", price + "Be seen, then go off like a bomb"][slot]
+		"poltergeist":
+			if slot == SECONDARY:
+				return price + "Arms everything around you"
+			var o := haunt_target()
+			if charges == 0:
+				return "No charges left. One is on its way"
+			return ("Arms the %s. " % o.display_name.to_lower() if o != null else "Get near some furniture. ") + "%d of %d left" % [charges, Tuning.HAUNT_CHARGES]
+	return ""
+
+## 0..1: how far it has got towards being ready again.
+func recovered(slot: int) -> float:
+	var full: float = {"shade": [Tuning.TELEPORT_CD, Tuning.CLONE_CD], "wraith": [Tuning.CHASE_CD, Tuning.MANIFEST_CD],
+		"poltergeist": [1.0, Tuning.MASS_HAUNT_CD]}.get(me.ghost_role_id, [1.0, 1.0])[slot]
+	return clampf(1.0 - cd[slot] / full, 0.0, 1.0)
 
 ## How much faster or slower than usual this ghost is going.
 func pace() -> float:

@@ -25,7 +25,10 @@ func label_height() -> float:
 	return 2.7
 
 func verbs() -> Array:
-	return ["(scrambled while you are inside)", "--"]
+	return ["Scrambled", "--"]
+
+func about() -> Array:
+	return ["Walking in sends the body astray. Just wait", ""]
 
 func tone() -> Color:
 	return TONES.get(extra, TONES.red)

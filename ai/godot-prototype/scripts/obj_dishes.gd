@@ -28,6 +28,9 @@ func label_height() -> float:
 func verbs() -> Array:
 	return ["Throw the lot", "--"]
 
+func about() -> Array:
+	return ["They rise, then fly where you point", ""]
+
 func _build_visual() -> void:
 	var s := Sculpt.new()
 	for y in [0.32, 0.80]:

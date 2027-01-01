@@ -17,6 +17,7 @@ func check(cond: bool, what: String) -> void:
 
 func _ready() -> void:
 	Settings.ignore_saved = true
+	Tuning.INTERMISSION = 0.0
 	# Outlive the scene changes this is here to test.
 	_run.call_deferred()
 

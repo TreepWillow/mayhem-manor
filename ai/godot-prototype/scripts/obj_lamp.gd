@@ -22,6 +22,9 @@ func label_height() -> float:
 func verbs() -> Array:
 	return ["Snuff the light", "--"]
 
+func about() -> Array:
+	return ["Blinds the body if it is near", ""]
+
 func _build_visual() -> void:
 	var s := Sculpt.new()
 	s.lathe(Sculpt.METAL, Vector3.ZERO, [Vector2(0, 0.04), Vector2(0.20, 0.02), Vector2(0.23, 0), Vector2(0.24, 0.03), Vector2(0.09, 0.09), Vector2(0.03, 0.14), Vector2(0.028, 0.75), Vector2(0.06, 0.79), Vector2(0.028, 0.83), Vector2(0.024, 1.38)], Manor.BRASS, 16)

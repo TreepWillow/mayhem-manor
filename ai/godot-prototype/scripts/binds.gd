@@ -18,9 +18,10 @@ const PAGES := {
 	"p1": ["Keyboard and mouse", [["up", "Move forward"], ["down", "Move back"], ["left", "Move left"], ["right", "Move right"],
 		["confirm", "Dodge / Possess / Leave"], ["primary", "First ability"], ["secondary", "Second ability"],
 		["run", "Rush, as a ghost"], ["rise", "Up a floor, as a ghost"], ["sink", "Down a floor, as a ghost"],
-		["view", "Change the view"], ["help", "Show or hide the hints"]]],
+		["view", "Change the view"], ["ready", "Ready to start / Next step"], ["help", "Show or hide the controls"]]],
 	"pad": ["Gamepad", [["confirm", "Dodge / Possess / Leave"], ["primary", "First ability"], ["secondary", "Second ability"],
-		["run", "Rush, as a ghost"], ["rise", "Up a floor, as a ghost"], ["sink", "Down a floor, as a ghost"], ["view", "Change the view"]]],
+		["run", "Rush, as a ghost"], ["rise", "Up a floor, as a ghost"], ["sink", "Down a floor, as a ghost"], ["view", "Change the view"],
+		["ready", "Ready to start / Next step"]]],
 	"p2": ["Second player, sharing the keyboard", [["up", "Move up"], ["down", "Move down"], ["left", "Move left"], ["right", "Move right"],
 		["confirm", "Dodge / Possess / Leave"], ["primary", "First ability"], ["secondary", "Second ability"], ["run", "Rush, as a ghost"]]],
 }
@@ -28,11 +29,13 @@ const PAGES := {
 const DEFAULTS := {
 	"p1": {"up": [["key", KEY_W]], "down": [["key", KEY_S]], "left": [["key", KEY_A]], "right": [["key", KEY_D]],
 		"confirm": [["key", KEY_SPACE]], "primary": [["mouse", MOUSE_BUTTON_LEFT]], "secondary": [["mouse", MOUSE_BUTTON_RIGHT]],
-		"run": [["key", KEY_SHIFT]], "rise": [["key", KEY_E]], "sink": [["key", KEY_Q]], "view": [["key", KEY_V]], "help": [["key", KEY_H]]},
+		"run": [["key", KEY_SHIFT]], "rise": [["key", KEY_E]], "sink": [["key", KEY_Q]], "view": [["key", KEY_V]],
+		"ready": [["key", KEY_ENTER], ["key", KEY_KP_ENTER]], "help": [["key", KEY_H]]},
 	"pad": {"confirm": [["joy", JOY_BUTTON_A]], "primary": [["joy", JOY_BUTTON_X], ["axis", JOY_AXIS_TRIGGER_RIGHT]],
 		"secondary": [["joy", JOY_BUTTON_Y], ["axis", JOY_AXIS_TRIGGER_LEFT]],
 		"run": [["joy", JOY_BUTTON_LEFT_STICK], ["joy", JOY_BUTTON_RIGHT_SHOULDER]],
-		"rise": [["joy", JOY_BUTTON_DPAD_UP]], "sink": [["joy", JOY_BUTTON_DPAD_DOWN]], "view": [["joy", JOY_BUTTON_RIGHT_STICK]]},
+		"rise": [["joy", JOY_BUTTON_DPAD_UP]], "sink": [["joy", JOY_BUTTON_DPAD_DOWN]], "view": [["joy", JOY_BUTTON_RIGHT_STICK]],
+		"ready": [["joy", JOY_BUTTON_BACK]]},
 	"p2": {"up": [["key", KEY_UP]], "down": [["key", KEY_DOWN]], "left": [["key", KEY_LEFT]], "right": [["key", KEY_RIGHT]],
 		"confirm": [["key", KEY_M]], "primary": [["key", KEY_PERIOD]], "secondary": [["key", KEY_COMMA]], "run": [["key", KEY_SLASH]]},
 }
@@ -200,9 +203,10 @@ static func text(b: Array) -> String:
 	return str(b)
 
 ## What to show for an action on this player's screen: a bind to draw.
-static func prompt(action: String) -> Array:
+static func prompt(action: String) -> Variant:
 	var s := "pad" if on_pad and _now.pad.has(action) else "p1"
-	return of(s, action)[0]
+	var b := of(s, action)
+	return b[0] if not b.is_empty() else "not set"
 
 ## The four movement keys as one cap: "WASD", "Arrows", or "I/J/K/L".
 static func move_name(section: String) -> String:

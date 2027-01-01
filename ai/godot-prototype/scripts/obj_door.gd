@@ -87,7 +87,13 @@ func _build_visual() -> void:
 	_seal.visible = false
 
 func verbs() -> Array:
-	return ["Open / close", "Lock"]
+	return ["Close" if open else "Open", "Lock"]
+
+func about() -> Array:
+	return ["", "The body has to break it down"]
+
+func second_waits() -> String:
+	return "Close it first" if open else ("Already locked" if locked else "")
 
 ## Where the shut leaf stands, in design units.
 func leaf_rect() -> Rect2:

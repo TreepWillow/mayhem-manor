@@ -25,6 +25,12 @@ func _ready() -> void:
 	Sfx.apply_volumes()
 	if not OS.get_environment("SHOT_MAP").is_empty():
 		Match.map = OS.get_environment("SHOT_MAP")
+	# SHOT_PREP: seconds of looking round first. SHOT_TUTORIAL: the step to show.
+	Tuning.INTERMISSION = float(OS.get_environment("SHOT_PREP"))
+	if OS.has_environment("SHOT_TUTORIAL"):
+		Match.start_tutorial()
+	if OS.has_environment("SHOT_ROLE"):
+		Match.ghost_role = OS.get_environment("SHOT_ROLE")
 	CameraRig.set_view(maxi(0, ["third", "first", "above"].find(OS.get_environment("SHOT_VIEW"))))
 	if not OS.get_environment("SHOT_ZOOM").is_empty():
 		CameraRig.ZOOM = float(OS.get_environment("SHOT_ZOOM"))
@@ -32,6 +38,9 @@ func _ready() -> void:
 		seed(int(OS.get_environment("SHOT_SEED")))
 	add_child(load(path).instantiate())
 	_stage(get_child(0), OS.get_environment("SHOT_STAGE"))
+	if OS.has_environment("SHOT_TUTORIAL"):
+		for i in int(OS.get_environment("SHOT_TUTORIAL")):
+			(get_child(0) as World).tutorial._next()
 	if not OS.get_environment("SHOT_PUT").is_empty():      # after any stage has had its turn
 		get_tree().create_timer(0.6).timeout.connect(_put.bind(get_child(0) as World))
 	var out := OS.get_environment("SHOT_OUT")

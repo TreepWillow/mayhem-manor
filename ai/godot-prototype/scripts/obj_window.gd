@@ -27,6 +27,9 @@ func label_height() -> float:
 func verbs() -> Array:
 	return ["Shatter", "--"]
 
+func about() -> Array:
+	return ["Sprays glass in front. Only once", ""]
+
 func _build_visual() -> void:
 	rotation.y = yaw
 	var s := Sculpt.new()

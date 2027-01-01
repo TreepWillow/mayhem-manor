@@ -120,6 +120,14 @@ func can_release() -> bool:
 func verbs() -> Array:
 	return ["--", "--"]
 
+## One short line for each, saying what it does.
+func about() -> Array:
+	return ["", ""]
+
+## Why the second ability would do nothing just now, or "" if it would.
+func second_waits() -> String:
+	return ""
+
 func primary(_aim: Vector3) -> void:
 	pass
 

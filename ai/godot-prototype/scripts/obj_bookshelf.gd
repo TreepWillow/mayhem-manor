@@ -98,6 +98,12 @@ func _build_visual() -> void:
 func verbs() -> Array:
 	return ["Throw a book", "Topple"]
 
+func about() -> Array:
+	return ["%d %s left. Aim with the mouse" % [books, ammo_name], "Falls on anyone close. Only once"]
+
+func second_waits() -> String:
+	return "Already fallen" if fallen else ""
+
 func can_possess() -> bool:
 	return occupant == null and not fallen
 

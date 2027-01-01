@@ -114,6 +114,7 @@ const WRAITH_GRUDGE := 1.5                # GUESS: the next hit after the body b
 # --- Win condition ----------------------------------------------------------
 ## The prototype substitutes "most body time" for fragments + escape, exactly as
 ## Prototype Scope Proposal suggests. Fragments are deliberately not built.
+static var INTERMISSION := 45.0            # GUESS: seconds to look round first        [settings]
 static var WIN_BODY_SECONDS := 90.0        #                                       [settings]
 
 ## How long the body has to stay beside a memory to recover it. At 0 a match with

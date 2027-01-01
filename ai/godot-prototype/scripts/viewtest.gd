@@ -29,6 +29,7 @@ func _frames(n: int) -> void:
 func _ready() -> void:
 	await get_tree().process_frame
 	Settings.ignore_saved = true
+	Tuning.INTERMISSION = 0.0
 	Match.style = "solo"
 	Match.bots = 3
 	Match.mode = "koth"

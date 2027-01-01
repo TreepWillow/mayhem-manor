@@ -29,6 +29,9 @@ func label_height() -> float:
 func verbs() -> Array:
 	return ["Roll up" if out else "Unroll", "--"]
 
+func about() -> Array:
+	return ["Knocks over anyone in its path", ""]
+
 func anchor() -> Vector3:
 	return global_position + _fwd() * Tuning.RUG_LENGTH * (0.25 + 0.25 * _u)
 

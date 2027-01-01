@@ -42,7 +42,12 @@ func _process(delta: float) -> void:
 		world.log_lines[i].t -= delta
 		if world.log_lines[i].t <= 0.0:
 			world.log_lines.remove_at(i)
-	_help -= delta
+	if world.prep <= 0.0 and world.tutorial == null:      # not while there is time to read them
+		_help -= delta
+	_begun -= delta
+	if _was_prep and world.prep <= 0.0:
+		_begun = 1.4
+	_was_prep = world.prep > 0.0
 	var h := Binds.down("p1", "help")
 	if h and not _h_held:
 		_help = 0.0 if _help > 0.0 else 600.0
@@ -85,55 +90,79 @@ func _meter(r: Rect2, f: float, col: Color, scar := 0.0) -> void:
 		_panel.draw_rect(Rect2(r.position + Vector2(2, 1.5), Vector2(maxf(r.size.x * f - 4.0, 0.0), r.size.y * 0.3)),
 			Color(1, 1, 1, 0.20))
 
-## `key` is a bind from Binds, drawn as its cap or as a mouse, or plain words.
-func _key(at: Vector2, key: Variant, what: String, live := true) -> float:
-	var w := Binds.width(key)
-	var a := 1.0 if live else 0.4
-	Binds.draw(_panel, at, key, a)
-	_text(at + Vector2(w + 8, 18), what, 15, Color(PAPER.r, PAPER.g, PAPER.b, a))
-	return w + 8.0 + _width(what, 15) + 24.0
+const TILE := Vector2(226, 66)
 
-## Offered with the other hints, until those have been read.
-func _view_key() -> Array:
-	return [[Binds.prompt("view"), CameraRig.VIEWS[(CameraRig.view_now() + 1) % 3], true]] if _help > 0.0 else []
+## What you can do, always in the same places: Space, first ability, second
+## ability. Each is {key, name, about, live, got}: `got` is how far a cooldown has
+## run, and a key of "" means it works by itself.
+func _tiles(items: Array) -> void:
+	var gap := 9.0
+	var x := (_panel.size.x - items.size() * (TILE.x + gap) + gap) / 2.0
+	var y := _panel.size.y - TILE.y - 14.0
+	for t in items:
+		_tile(Rect2(Vector2(x, y), TILE), t)
+		x += TILE.x + gap
 
-## A centred row of [key, what, live].
-func _keys(y: float, items: Array) -> void:
-	_rows = 1
-	var room := _panel.size.x - 2.0 * 275.0          # between your Sanity and the floor plan
-	if items.size() > 3 and _span(items) + 32.0 > room:
-		_rows = 2
-		var half := 1
-		while _span(items.slice(0, half + 1)) < _span(items) * 0.55:
-			half += 1
-		_row_of_keys(y - 43.0, items.slice(0, half))
-		_row_of_keys(y, items.slice(half))
-		return
-	_row_of_keys(y, items)
+## How much of a tile the words get, next to this key.
+static func words_room(key: Variant) -> float:
+	return TILE.x - 30.0 - maxf(Binds.width(key), 26.0)
 
-var _rows := 1
+func _tile(r: Rect2, t: Dictionary) -> void:
+	var live: bool = t.live
+	var held: bool = live and t.has("action") and Binds.down("p1", t.action)
+	_panel.draw_style_box(Ui.flat(Color(0.26, 0.15, 0.12, 0.95) if held else Color(INK.r, INK.g, INK.b, 0.88 if live else 0.62),
+		Color(GILT.r, GILT.g, GILT.b, 0.9 if live else 0.18), 2 if live else 1, 7, 0), r)
+	var a := 1.0 if live else 0.45
+	var left := 12.0
+	if not (t.key is String and t.key.is_empty()):
+		var w := Binds.width(t.key)
+		Binds.draw(_panel, r.position + Vector2(11, (r.size.y - Binds.CAP_H) / 2.0), t.key, a)
+		left = 11.0 + maxf(w, 26.0) + 11.0
+	var room := r.size.x - left - 8.0
+	var size := 17
+	while _width(t.name, size, Ui.head_font()) > room and size > 12:
+		size -= 1
+	_text(r.position + Vector2(left, 23), t.name, size, Color(PAPER.r, PAPER.g, PAPER.b, 1.0 if live else 0.55), Ui.head_font())
+	_panel.draw_multiline_string(Ui.body_font(), r.position + Vector2(left, 40), t.about, HORIZONTAL_ALIGNMENT_LEFT, room, 12, 2,
+		Color(1, 1, 1, 0.72 if live else 0.6))
+	var got: float = t.get("got", 1.0)
+	if got < 1.0:
+		_panel.draw_rect(Rect2(r.position + Vector2(5, r.size.y - 6), Vector2((r.size.x - 10) * got, 3)), GILT)
 
-func _span(items: Array) -> float:
-	var total := -24.0
-	for k in items:
-		total += Binds.width(k[0]) + 8.0 + _width(k[1], 15) + 24.0
-	return total
+func _do(action: String, name_: String, about: String, live := true, got := 1.0) -> Dictionary:
+	return {"action": action, "key": Binds.prompt(action), "name": name_, "about": about, "live": live, "got": got}
 
-func _row_of_keys(y: float, items: Array) -> void:
-	var total := _span(items)
-	var x := (_panel.size.x - total) / 2.0
-	_card(Rect2(x - 16, y - 8, total + 32, 41))
-	for k in items:
-		x += _key(Vector2(x, y), k[0], k[1], k[2])
+## Getting about, in the corner and out of the way: the same for everybody, and
+## once known not needed.
+func _draw_controls(rows: Array, bottom: float) -> void:
+	if _help <= 0.0:
+		rows = [[Binds.prompt("help"), "Controls"]]
+	else:
+		rows = rows + [[Binds.prompt("view"), "View: %s" % CameraRig.VIEWS[CameraRig.view_now()].to_lower()], [Binds.prompt("help"), "Hide these"]]
+	var y := bottom - rows.size() * 30.0
+	var wide := 0.0
+	for r in rows:
+		wide = maxf(wide, Binds.width(r[0]))
+	for r in rows:
+		var a := 0.9 if _help > 0.0 else 0.45
+		Binds.draw(_panel, Vector2(18 + (wide - Binds.width(r[0])) / 2.0, y), r[0], a)
+		_text(Vector2(18 + wide + 9, y + 18), r[1], 13, Color(PAPER.r, PAPER.g, PAPER.b, a))
+		y += 30.0
 
 # ---------------------------------------------------------------------------
 
 func _draw_hud() -> void:
 	var me := world.viewer()
-	_draw_body_bar(me)
-	_draw_race(me)
-	_draw_progress(me)
+	if world.prep > 0.0:
+		_draw_prep(me)
+	else:
+		_draw_body_bar(me)
+		if world.tutorial == null or world.tutorial.scores():
+			_draw_race(me)
+			_draw_progress(me)
 	_draw_log()
+	if _begun > 0.0 and world.winner == null:
+		_text(Vector2(0, _panel.size.y / 2 - 70), "Begin!", 78, Color(PAPER.r, PAPER.g, PAPER.b, minf(_begun * 1.6, 1.0)), Ui.title_font(), HORIZONTAL_ALIGNMENT_CENTER, _panel.size.x)
 	if me != null:
 		_draw_markers(me)
 		_draw_plan(me)
@@ -143,6 +172,31 @@ func _draw_hud() -> void:
 	if world.winner != null:
 		_draw_win(me)
 		_offer_again()
+
+var _begun := 0.0            # since the look round ended, counting down
+var _was_prep := false
+
+## Before the match: how long there is to look round, and what to do with it.
+func _draw_prep(me: Player) -> void:
+	var w := 470.0
+	var x := (_panel.size.x - w) / 2.0
+	_card(Rect2(x, 10, w, 104), Color(GILT.r, GILT.g, GILT.b, 0.7))
+	_text(Vector2(x + 18, 40), "Look around", 22, GILT, Ui.head_font())
+	var clock := "%d:%02d" % [int(ceilf(world.prep)) / 60, int(ceilf(world.prep)) % 60]
+	_text(Vector2(x + w - 18 - _width(clock, 26, Ui.head_font()), 42), clock, 26, PAPER, Ui.head_font())
+	var say := "Nobody can be hurt yet. Learn the rooms and find a good spot."
+	if me != null:
+		say = "You have the body first. Learn the rooms and the ways out." if me.state == Player.State.BODY \
+			else "You are a ghost. Find furniture the body will have to pass."
+	_text(Vector2(x + 18, 64), say, 14, PAPER)
+	var key: Variant = Binds.prompt("ready")
+	if world.prep > World.COUNTDOWN:
+		Binds.draw(_panel, Vector2(x + 18, 77), key)
+		var start := "Start now" if not Net.is_online else "Ready to start:  %d of %d" % world.prep_ready
+		_text(Vector2(x + 28 + Binds.width(key), 95), start, 14, PAPER)
+	else:
+		_text(Vector2(x + 18, 95), "Get ready...", 14, PAPER)
+		_text(Vector2(0, _panel.size.y / 2 - 60), "%d" % ceili(world.prep), 96, PAPER, Ui.title_font(), HORIZONTAL_ALIGNMENT_CENTER, _panel.size.x)
 
 ## The single most important number on screen.
 func _draw_body_bar(me: Player) -> void:
@@ -158,7 +212,7 @@ func _draw_body_bar(me: Player) -> void:
 	_text(Vector2(x + w - _width(n, 22, Ui.head_font()), 35), n, 22, PAPER, Ui.head_font())
 	var col := Color(0.90, 0.24, 0.22).lerp(Color(0.52, 0.80, 0.46), smoothstep(0.1, 0.75, _bar))
 	_meter(Rect2(x, 44, w, 16), _bar, col, _ghost_bar)
-	if me != null and me != bp:
+	if me != null and me != bp and world.tutorial == null:
 		_text(Vector2(x, 90), "Sanity left before they are thrown out", 12, Color(1, 1, 1, 0.5))
 
 func _draw_race(me: Player) -> void:
@@ -211,7 +265,7 @@ func _draw_progress(me: Player) -> void:
 		y += 21.0
 
 func _draw_log() -> void:
-	var y := 74.0 + mini(world.players.size(), 8) * 21.0
+	var y := 74.0 + mini(world.players.size(), 8) * 21.0 if world.prep <= 0.0 else 30.0
 	for e in world.log_lines:
 		if e.quiet:
 			continue
@@ -227,12 +281,14 @@ func _draw_verbs(me: Player) -> void:
 	var c := _panel.size / 2.0
 	if world.camera.overhead() and not Binds.on_pad:
 		c = _panel.get_local_mouse_position()
-	var y := _panel.size.y - 58.0
+	var low := _panel.size.y - 14.0
+	var move := [[Binds.move_name("p1"), "Move"]]
 	match me.state:
 		Player.State.BODY:
 			var hb := world.host_body
 			var cd := hb.dodge_cooldown()
-			_keys(y, [[Binds.move_name("p1"), "Run", true], [Binds.prompt("confirm"), "Dodge" if cd <= 0.0 else "Dodge  %.1f" % cd, cd <= 0.0]] + _view_key())
+			var full := maxf(Tuning.DODGE_CD_MISSED * me.body_mod("dodge_cd"), 0.1)
+			_tiles([_do("confirm", "Dodge", "Roll through a hit. Miss, and you wait" if cd <= 0.0 else "Ready in %.1f" % cd, cd <= 0.0, 1.0 - clampf(cd / full, 0.0, 1.0))])
 			if hb.invulnerable() and world.camera.first_person():      # the bubble is round you, so you cannot see it
 				_panel.draw_arc(c, 24.0, 0, TAU, 48, Color(0.65, 0.88, 1.0, 0.8), 3.0, true)
 			if cd > 0.0:
@@ -240,54 +296,73 @@ func _draw_verbs(me: Player) -> void:
 			if world.recalling > 0.05:
 				_panel.draw_arc(c, 34.0, -PI / 2, -PI / 2 + TAU * clampf(world.recalling / maxf(Tuning.FRAGMENT_TIME, 0.1), 0.0, 1.0), 48, GILT, 5.0, true)
 				_text(c + Vector2(-150, 62), "Remembering...", 15, GILT, Ui.head_font(), HORIZONTAL_ALIGNMENT_CENTER, 300)
-			_help_line("You are the body. Ghosts are invisible to you: watch for dust, glowing eyes and rattling furniture, and roll as it strikes.")
+			_help_line("You are the body. Ghosts are invisible to you: watch for dust, glowing eyes and rattling furniture.")
 		Player.State.POSSESSING:
 			_reticle(c, me.color)
+			low -= 50.0
 			var o := me.possessed_view()
 			if o != null:
 				var v := o.verbs()
-				var keys := []
-				if v[0] != "--": keys.append([Binds.prompt("primary"), v[0], o.is_ready()])
-				if v[1] != "--": keys.append([Binds.prompt("secondary"), v[1], true])
-				if o is ObjWalker and (o as ObjWalker).walking(): keys.append([Binds.move_name("p1"), "Walk", true])
-				keys.append([Binds.prompt("confirm"), "Leave", o.can_release()])
-				_keys(y, keys + _view_key())
-				if not o.status.is_empty() and not o.is_ready():
-					_text(c + Vector2(-150, 46), o.status, 15, PAPER, Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, 300)
-			_help_line("Aim with the mouse. Whoever deals the most damage takes the body next.")
+				var about := o.about()
+				var soon := "When the match begins"
+				var tiles := [_do("confirm", "Leave", "Drift out again" if o.can_release() else "Not in the middle of an attack", o.can_release())]
+				if o is ObjMirror:
+					tiles.append({"key": "", "name": v[0], "about": about[0], "live": true})
+				elif v[0] != "--":
+					var first := o.is_ready() and world.prep <= 0.0
+					tiles.append(_do("primary", v[0], soon if world.prep > 0.0 else (about[0] if first or o.status in ["", "READY"] else o.status.left(1).to_upper() + o.status.substr(1)), first))
+				if v[1] != "--":
+					var why := o.second_waits() if world.prep <= 0.0 else soon
+					tiles.append(_do("secondary", v[1], about[1] if why.is_empty() else why, why.is_empty()))
+				_tiles(tiles)
+				if not (o is ObjWalker and (o as ObjWalker).walking()):
+					move = []
+			_help_line("Whoever hurts the body most takes it over when its Sanity runs out.")
 		_:
 			_panel.draw_circle(c, 2.0, Color(1, 1, 1, 0.5))
+			low -= 50.0
+			move.append([Binds.prompt("run"), "Rush, leaving dust" if me.ghost_role_id != "shade" or me.haunting_too_close() else "Rush"])
 			var near := world.offered
-			var items := [[Binds.move_name("p1"), "Drift" if not near is ObjMirror else "Into the glass to travel", true], [Binds.prompt("run"), "Rush (leaves dust)" if me.ghost_role_id != "shade" or me.haunting_too_close() else "Rush", true]]
-			if near != null:
-				items.push_front([Binds.prompt("confirm"), "Possess the %s" % near.display_name.to_lower(), true])
-			if world.floors.size() > 1:
-				var on := World.storey_of(me.global_position.y)
-				items.append([Binds.prompt("rise"), "Up", on + 1 < world.floors.size()])
-				items.append([Binds.prompt("sink"), "Down", on > 0])
+			var tiles := [_do("confirm", "Possess",
+				"Get close to some furniture" if near == null else ("The mirror. Or drift into the glass to travel" if near is ObjMirror else "Climb into the %s" % near.display_name.to_lower()), near != null)]
 			for slot in 2:
 				if me.power.has(slot):
-					items.append([Binds.prompt(["primary", "secondary"][slot]), me.power.hint(slot), me.power.ready(slot)])
+					tiles.append(_do(["primary", "secondary"][slot], me.power.names()[slot], me.power.hint(slot), me.power.ready(slot), me.power.recovered(slot)))
 			if me.power.manifest > 0.0:
-				items = [[Binds.move_name("p1"), "Get close: %.1f" % me.power.manifest, true]]
+				tiles = [{"key": "", "name": "Get close!", "about": "You go off in %.1f" % me.power.manifest, "live": true, "got": me.power.manifest / Tuning.MANIFEST_TIME}]
 			if me.power.stung:
 				_text(c + Vector2(-200, 130), "Blocked! Your next hit is stronger", 15, Color(1.0, 0.6, 0.45), Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, 400)
-			elif me.haunting_too_close():
+			elif me.haunting_too_close() and world.prep <= 0.0:
 				_text(c + Vector2(-200, 130), "Too close to the body: losing Sanity", 15, Color(1.0, 0.6, 0.45), Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, 400)
-			_keys(y, items + _view_key())
+			_tiles(tiles)
+			if world.floors.size() > 1:
+				_draw_lift_keys(me)
 			_help_line("You are a ghost. Pass through walls, find the glowing body, and climb into furniture on its path.")
+	_draw_controls(move, low)
 	if me.state != Player.State.BODY:
-		var r := Rect2(18, _panel.size.y - 60, 220, 42)
+		var r := Rect2(18, _panel.size.y - 56, 220, 42)
 		_card(r)
 		_text(r.position + Vector2(10, 17), "Your Sanity", 13, me.color.lerp(Color.WHITE, 0.3))
 		var n := "%d" % int(me.sanity)
 		_text(r.position + Vector2(208 - _width(n, 14), 17), n, 14, PAPER)
 		_meter(Rect2(r.position + Vector2(10, 24), Vector2(200, 9)), me.sanity / Tuning.SANITY_MAX, me.color)
 
+## Beside the picture of the floors on the corner map, where they mean something.
+func _draw_lift_keys(me: Player) -> void:
+	var on := World.storey_of(me.global_position.y)
+	var right := _panel.size.x - Tuning.ROOM_W_DU * 0.150 - 24.0
+	var y := _panel.size.y - Tuning.ROOM_H_DU * 0.150 - 42.0
+	for q in [["sink", "Down", on > 0], ["rise", "Up", on + 1 < world.floors.size()]]:      # from the bottom
+		var key: Variant = Binds.prompt(q[0])
+		var a := 0.95 if q[2] else 0.3
+		Binds.draw(_panel, Vector2(right - 8 - Binds.width(key), y), key, a)
+		_text(Vector2(right - 16 - Binds.width(key) - _width(q[1], 13), y + 18), q[1], 13, Color(PAPER.r, PAPER.g, PAPER.b, a))
+		y -= 29.0
+
 func _help_line(s: String) -> void:
-	if _help <= 0.0:
+	if _help <= 0.0 or world.tutorial != null or world.prep > 0.0:
 		return
-	_text(Vector2(0, _panel.size.y - 78 - 43 * (_rows - 1)), s, 14, Color(PAPER.r, PAPER.g, PAPER.b, 0.85 * clampf(_help, 0.0, 1.0)),
+	_text(Vector2(0, _panel.size.y - TILE.y - 28), s, 14, Color(PAPER.r, PAPER.g, PAPER.b, 0.85 * clampf(_help, 0.0, 1.0)),
 		Ui.body_font(), HORIZONTAL_ALIGNMENT_CENTER, _panel.size.x)
 
 func _reticle(c: Vector2, col: Color) -> void:
@@ -301,6 +376,8 @@ func _draw_markers(me: Player) -> void:
 		var hb := world.host_body
 		_pin(hb.smooth_position() + Vector3(0, 2.3, 0), world.current_body_player.color,
 			"%dm%s" % [int(World.plan_dist(me.global_position, hb.global_position)), _way_up(hb.global_position, me)], false)
+	if world.tutorial != null and world.tutorial.target() != null:
+		_pin(world.tutorial.target(), GILT, "Here", false)
 	if world.mode() == "fragments":
 		for f in world.fragments_for_local():
 			_pin((f as Vector3) + Vector3(0, 1.5, 0), GILT, _way_up(f, me).trim_prefix(", "), me.state != Player.State.BODY)

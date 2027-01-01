@@ -24,6 +24,7 @@ func _ready() -> void:
 	# Assert against the numbers tuning.gd compiles in, never against whatever
 	# a playtester last left in the Settings menu.
 	Settings.ignore_saved = true
+	Tuning.INTERMISSION = 0.0
 	var w := World.new()
 	# Four "players" on dummy gamepad ids, so succession has real contention.
 	w.forced_devices = [0, 1, 2, 3] as Array[int]

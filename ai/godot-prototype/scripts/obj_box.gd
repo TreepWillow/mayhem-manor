@@ -99,6 +99,9 @@ func _build_visual() -> void:
 func verbs() -> Array:
 	return ["Lunge", "--"]
 
+func about() -> Array:
+	return ["Leaps at where you point", ""]
+
 func can_release() -> bool:
 	return _state == S.IDLE
 

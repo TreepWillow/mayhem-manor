@@ -18,6 +18,7 @@ func check(cond: bool, what: String) -> void:
 
 func _ready() -> void:
 	Settings.ignore_saved = true
+	Tuning.INTERMISSION = 0.0
 	var only := OS.get_environment("MAP")
 	for id in Maps.ORDER:
 		if only.is_empty() or only == id:

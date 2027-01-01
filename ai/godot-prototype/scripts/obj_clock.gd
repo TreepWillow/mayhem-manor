@@ -103,7 +103,13 @@ func _make_hand(length: float, wide: float, z: float) -> Node3D:
 	return pivot
 
 func verbs() -> Array:
-	return ["Slow time", "Toll (inside the field)"]
+	return ["Slow time", "Toll"]
+
+func about() -> Array:
+	return ["Everyone near you slows down", "Hurts the body if it is in the slow field"]
+
+func second_waits() -> String:
+	return "Slow time first" if not aura_active() else ("Ready in %.1f" % _tick_cd if _tick_cd > 0.0 else "")
 
 func is_ready() -> bool:
 	return _aura_cd <= 0.0 and _aura_time <= 0.0

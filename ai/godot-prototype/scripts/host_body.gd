@@ -165,7 +165,7 @@ func _end_dodge() -> void:
 ## Anything that hurts the body comes through here.
 ## `from` is the ghost who gets credit in the succession race.
 func take_damage(amount: float, from: Player, by := "") -> void:
-	if controller == null or world.winner != null:
+	if controller == null or world.winner != null or world.prep > 0.0:
 		return
 	if controller.net_behind > 0.02 and not invulnerable():
 		_late.append([amount, from, controller.net_behind, controller, by])

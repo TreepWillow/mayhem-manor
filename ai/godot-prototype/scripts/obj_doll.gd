@@ -31,7 +31,10 @@ func label_height() -> float:
 	return 1.45
 
 func verbs() -> Array:
-	return ["Walk (3s)", "Slash"]
+	return ["Walk", "Slash"]
+
+func about() -> Array:
+	return ["Get up and walk for 3s", "Cuts whoever is close"]
 
 func _build_visual() -> void:
 	_model = Node3D.new()

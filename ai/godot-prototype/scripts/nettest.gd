@@ -27,6 +27,7 @@ func check(cond: bool, what: String) -> void:
 
 func _ready() -> void:
 	Settings.ignore_saved = true
+	Tuning.INTERMISSION = 0.0
 	tag = OS.get_environment("NET_ROLE")
 	CameraRig.set_view(1 if tag == "client" else 2)      # must make no difference to the host
 	Net.match_started.connect(func():

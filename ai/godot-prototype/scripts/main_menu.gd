@@ -17,6 +17,7 @@ var _notice: Label
 func _ready() -> void:
 	Settings.ensure_loaded()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	Match.end_tutorial()
 	Match.load_saved()
 	if DisplayServer.get_name() == "headless":
 		add_child(Ui.background())
@@ -55,6 +56,12 @@ func _ready() -> void:
 	online.pressed.connect(_open_online)
 	_buttons.add_child(online)
 
+	var learn := Ui.button("Tutorial")
+	learn.pressed.connect(func():
+		Match.start_tutorial()
+		get_tree().change_scene_to_file(GAME_SCENE))
+	_buttons.add_child(learn)
+
 	var settings := Ui.button("Settings")
 	settings.pressed.connect(_open_settings)
 	_buttons.add_child(settings)
@@ -78,6 +85,9 @@ func _ready() -> void:
 	col.add_child(_notice)
 
 	play.grab_focus()
+	if Match.open_bots:                    # straight from the tutorial
+		Match.open_bots = false
+		_open_solo.call_deferred()
 
 ## Host or join. Kept behind one button so the offline path stays the obvious
 ## one while the networked build is still finding its feet.

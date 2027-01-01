@@ -34,7 +34,13 @@ func label_height() -> float:
 	return 2.6
 
 func verbs() -> Array:
-	return ["Walk (3s)", "Open a portal" if _portal_cd <= 0.0 else "Portal in %.0f" % ceilf(_portal_cd)]
+	return ["Walk", "Open a portal"]
+
+func about() -> Array:
+	return ["Climb down and walk for 3s", "Throws the body out of another painting"]
+
+func second_waits() -> String:
+	return "Ready in %.0f" % ceilf(_portal_cd) if _portal_cd > 0.0 else ""
 
 func _build_visual() -> void:
 	_model = Node3D.new()

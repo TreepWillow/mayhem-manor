@@ -28,6 +28,9 @@ func label_height() -> float:
 func verbs() -> Array:
 	return ["Strike a chord", "--"]
 
+func about() -> Array:
+	return ["After a moment, a shockwave all round", ""]
+
 func _build_visual() -> void:
 	_model = Node3D.new()
 	_model.rotation.y = yaw

@@ -33,6 +33,9 @@ func label_height() -> float:
 func verbs() -> Array:
 	return ["Roll", "--"]
 
+func about() -> Array:
+	return ["Flattens whoever is in the way", ""]
+
 func _build_visual() -> void:
 	_pivot = Node3D.new()
 	add_child(_pivot)

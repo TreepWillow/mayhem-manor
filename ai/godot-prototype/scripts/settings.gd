@@ -232,6 +232,13 @@ static func knobs() -> Array:
 			"setter": func(v): Tuning.CLOCK_SLOW_FACTOR = v,
 		},
 		{
+			"key": "intermission", "rule": true, "label": "Look round before the match", "type": "float",
+			"min": 0.0, "max": 120.0, "step": 5.0, "unit": "s",
+			"note": "Time to learn the house and pick a spot before anything can hurt or score. Enter starts sooner, once everybody has pressed it. 0 goes straight in.",
+			"getter": func(): return Tuning.INTERMISSION,
+			"setter": func(v): Tuning.INTERMISSION = v,
+		},
+		{
 			"key": "win_seconds", "rule": true, "label": "Body time to win", "type": "float",
 			"min": 20.0, "max": 180.0, "step": 10.0, "unit": "s",
 			"note": "The stand-in for memory fragments and the escape. Shorter matches, more exchanges seen per session.",

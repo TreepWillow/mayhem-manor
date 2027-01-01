@@ -62,6 +62,10 @@ Every floor plan, and what every possessable does (98 checks):
 godot --headless --path ai/godot-prototype scenes/maptest.tscn
 ```
 
+How a match starts: the look round, the tutorial played right through, and that every
+button's description fits (40 checks): `--fixed-fps 60 scenes/starttest.tscn`. Run with
+`NET_ROLE=host` and `NET_ROLE=client` it checks that everybody online has to be ready.
+
 What each Ghost Role can do (44 checks): `scenes/powertest.tscn`. Stairs, floating
 through ceilings, and nothing reaching from one storey to another (19 checks):
 `--fixed-fps 60 scenes/floortest.tscn`.
@@ -89,6 +93,13 @@ or right stick turns the camera, and movement and aim follow it. `V` (or clickin
 right stick) goes round three views: third person, first person and bird's eye, which
 looks down on your floor with the roof off, aims with the cursor and zooms with the
 mouse wheel. `H` toggles the hint line.
+
+**New here?** The main menu has a **Tutorial**: eleven short steps in a real house, from
+drifting about to taking the body and dodging.
+
+**Before each match** there are 45 seconds to look round. Everybody can move, climb into
+furniture and change floors, but nothing hurts or scores. `Enter` (Back on a gamepad)
+starts sooner; online, once everybody has pressed it. The length is in Settings.
 
 **Sharing a screen**, two keyboard players always exist, and a third and fourth are
 added if gamepads are connected.
@@ -533,6 +544,7 @@ scripts/
   settings.gd        the knob table, defaults capture, load/save
   settings_panel.gd  the Settings screen, shared by both menus
   main_menu.gd       Play / Settings / Quit; loads settings on boot
+  tutorial.gd        the guided match
   pause_menu.gd      Esc or Start; pauses the tree
   ui.gd              menu widget factories: panel, button, slider, note
   vis.gd             rings, markers and labels

@@ -15,7 +15,7 @@ extends Node
 ## one and calls host_with() or join_with(). Nothing past that point can tell.
 
 ## Raise this whenever two copies of the game stop being able to play together.
-const VERSION := 3
+const VERSION := 4
 const PORT := 7717
 const MAX_PLAYERS := 8           # ai/notes: the design targets 2-8
 const SERVER_ID := 1
@@ -317,6 +317,15 @@ func send_input(move: Vector2, aim: Vector2, buttons: int, seeing: float) -> int
 	_sent += 1
 	_player_input.rpc_id(SERVER_ID, _sent, move, aim, buttons, seeing)
 	return _sent
+
+## A guest has seen enough of the house and would like to begin.
+@rpc("any_peer", "call_remote", "reliable")
+func _ready_up() -> void:
+	if is_host and world != null:
+		world.ready_up(world._player_for_peer(multiplayer.get_remote_sender_id()))
+
+func say_ready() -> void:
+	_ready_up.rpc_id(SERVER_ID)
 
 func send_snapshot(peer: int, snap: Dictionary) -> void:
 	_sent += 1

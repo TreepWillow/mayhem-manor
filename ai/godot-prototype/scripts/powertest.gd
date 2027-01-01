@@ -65,6 +65,7 @@ func _first(script: Script) -> Possessable:
 
 func _ready() -> void:
 	Settings.ignore_saved = true
+	Tuning.INTERMISSION = 0.0
 	w = World.new()
 	w.forced_devices = [-3, -3, -3] as Array[int]
 	add_child(w)

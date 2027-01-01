@@ -26,7 +26,13 @@ func label_height() -> float:
 	return 1.7
 
 func verbs() -> Array:
-	return ["Come alive (melts after 5s)", "Breathe fire" if _lit else "--"]
+	return ["Come alive", "Breathe fire"]
+
+func about() -> Array:
+	return ["Walk for 5s, then melt away", "At where you point. Only once"]
+
+func second_waits() -> String:
+	return "Come alive first" if not _lit else ""
 
 func _build_visual() -> void:
 	_model = Node3D.new()

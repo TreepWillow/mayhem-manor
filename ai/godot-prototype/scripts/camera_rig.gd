@@ -131,7 +131,7 @@ func _capturing() -> bool:
 	return _playing() and not OVERHEAD          # up there you point with it
 
 func _playing() -> bool:
-	return follow and world.winner == null and not get_tree().paused and not world.menu_open() and world.viewer() != null
+	return follow and world.winner == null and not world.mouse_wanted and not get_tree().paused and not world.menu_open() and world.viewer() != null
 
 ## Take the mouse to look around with, or give it back. The pause menu calls this
 ## as well, because this camera is paused along with the rest of the match.

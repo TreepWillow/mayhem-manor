@@ -24,6 +24,32 @@ static var fragments := 8
 static var body_role := "cleric"
 static var ghost_role := "shade"
 
+## The guided match: see scripts/tutorial.gd.
+static var tutorial := false
+static var _before := []
+static var open_bots := false        # the menu should open on the bot match card
+
+static func start_tutorial() -> void:
+	_before = [bots, mode, map, body_role, ghost_role]
+	style = "solo"
+	bots = 1
+	mode = "koth"
+	map = "manor"
+	body_role = "cleric"
+	ghost_role = "shade"
+	tutorial = true
+
+## Back at the menu: what they had chosen for their own matches is as it was.
+static func end_tutorial() -> void:
+	tutorial = false
+	if not _before.is_empty():
+		bots = _before[0]
+		mode = _before[1]
+		map = _before[2]
+		body_role = _before[3]
+		ghost_role = _before[4]
+		_before = []
+
 const BOT_NAMES := ["Mortimer", "Agatha", "Ignatius", "Prudence", "Barnaby",
 	"Winifred", "Cornelius", "Ottoline"]
 

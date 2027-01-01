@@ -160,8 +160,19 @@ Static furniture is a separate, non-possessable category whose **height is
 load-bearing**: books fly at `PROJECTILE_Y`, so a table stops them and becomes
 cover while a low sofa blocks the body and lets them pass over.
 
+### How a match starts
+Asked for by the designer on 2026-12-31:
+
+- **Look round**: 45 s (a GUESS, in Settings, 0 turns it off) in which everybody can move, possess
+  and change floors. No damage, drain, score or memories, and no attacks; a Shade's Teleport and a
+  Wraith's Chase work because they only move you. Whoever has the body first walks about as
+  the body. Everyone stays where they are when it ends, so a spot picked early counts.
+- **Tutorial**: on the main menu. Eleven steps against one obedient player (`scripts/tutorial.gd`).
+- **Ability buttons**: three fixed places (Space, first, second), each with its name, what it does,
+  and why it is dim when it is. Movement keys went to the corner, and `H` hides them.
+
 ### Menus
-Main menu (Play against bots / Share this screen / Play online / Settings / Quit), an in-match pause
+Main menu (Play against bots / Share this screen / Play online / Tutorial / Settings / Quit), an in-match pause
 menu on `Esc` or gamepad Start, and a settings screen.
 
 **Settings are mostly the balance knobs**, after movement speed (0.75x since the

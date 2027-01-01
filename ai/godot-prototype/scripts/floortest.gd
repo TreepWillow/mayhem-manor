@@ -51,6 +51,7 @@ func _press(p: Player, action: int, secs: float) -> void:
 
 func _ready() -> void:
 	Settings.ignore_saved = true
+	Tuning.INTERMISSION = 0.0
 	Match.map = "great"
 	w = World.new()
 	w.forced_devices = [-3, -3, -3] as Array[int]

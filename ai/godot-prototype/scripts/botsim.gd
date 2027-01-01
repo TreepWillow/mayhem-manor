@@ -22,6 +22,7 @@ func _env(key: String, fallback: String) -> String:
 
 func _ready() -> void:
 	Settings.ignore_saved = true
+	Tuning.INTERMISSION = 0.0
 	Match.style = "watch"
 	Match.bots = int(_env("SIM_BOTS", "4"))
 	Match.difficulty = int(_env("SIM_SKILL", "1"))

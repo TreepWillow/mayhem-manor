@@ -161,7 +161,7 @@ func _lead(delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 func _tick_ghost(delta: float) -> void:
-	if haunting_too_close():      # a Shade pays rent for loitering
+	if haunting_too_close() and world.prep <= 0.0:      # a Shade pays rent for loitering
 		sanity = maxf(minf(sanity, Tuning.SANITY_FLOOR), sanity - Tuning.SHADE_DRAIN * delta)
 	else:
 		sanity = minf(Tuning.SANITY_MAX, sanity + regen_rate() * delta)
@@ -272,9 +272,9 @@ func _tick_possessing(delta: float) -> void:
 		return
 
 	var aim := input.aim_dir(global_position, world.camera)
-	if input.just_pressed(PlayerInput.A_PRIMARY):
+	if input.just_pressed(PlayerInput.A_PRIMARY) and world.prep <= 0.0:
 		possessed.primary(aim)
-	if input.just_pressed(PlayerInput.A_SECONDARY):
+	if input.just_pressed(PlayerInput.A_SECONDARY) and world.prep <= 0.0:
 		possessed.secondary(aim)
 	if possessed != null and is_instance_valid(possessed):      # some abilities are the last thing it does
 		possessed.steer(input.move_vector(), delta)
@@ -298,12 +298,14 @@ func release_object() -> void:
 # ---------------------------------------------------------------------------
 
 func _tick_body(delta: float) -> void:
-	body_time += delta
+	if world.prep <= 0.0:
+		body_time += delta
 	_dodge_buffer = maxf(0.0, _dodge_buffer - delta)
 	if input.just_pressed(PlayerInput.A_CONFIRM):
 		_dodge_buffer = 0.12
 	# The body only ever drains. No regen in this state.
-	sanity -= Tuning.BODY_PASSIVE_DRAIN * body_mod("drain") * delta
+	if world.prep <= 0.0:
+		sanity -= Tuning.BODY_PASSIVE_DRAIN * body_mod("drain") * delta
 	global_position = world.host_body.global_position
 	if sanity <= 0.0:
 		sanity = 0.0

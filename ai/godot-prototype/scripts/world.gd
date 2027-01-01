@@ -32,6 +32,17 @@ var offered: Possessable = null
 var exchanges := 0
 var elapsed := 0.0
 
+## Seconds left of the look round before the match. Everybody can move, climb into
+## things and change floors, but nothing can hurt, score or run down yet.
+var prep := 0.0
+var prep_ready := [0, 1]              # how many have asked to start, out of how many
+var _ready_players := {}
+const COUNTDOWN := 3.0                # never cut shorter than this
+
+var tutorial: Tutorial = null
+## Something on screen has to be clicked, though the match is still going.
+var mouse_wanted := false
+
 # Rolling feed for the HUD, so you can see what just happened.
 var log_lines: Array = []
 
@@ -119,6 +130,13 @@ func _ready() -> void:
 		Sfx.music("game")
 	# Nobody starts as the body; the first possession is won, not given.
 	_start_first_possession()
+	if not attract and not Match.tutorial and (Net.is_online or Match.style != "watch"):
+		prep = Tuning.INTERMISSION
+		prep_ready = [0, _who_must_be_ready()]
+	if Match.tutorial and not attract and not Net.is_online:
+		tutorial = Tutorial.new()
+		tutorial.world = self
+		add_child(tutorial)
 
 ## The match rules: from the lobby online, from the solo setup screen against
 ## bots, and always King of the Hill on a shared screen.
@@ -151,6 +169,53 @@ func viewer_is_body() -> bool:
 func vb(p: Player, third: String, second: String) -> String:
 	return second if p == viewer() and p.nick == "You" else third
 
+# ---------------------------------------------------------------------------
+# The look round before the match
+# ---------------------------------------------------------------------------
+
+func _who_must_be_ready() -> int:
+	return players.filter(func(p): return not p.is_bot and not p.gone()).size() if Net.is_online else 1
+
+func _tick_prep(delta: float) -> void:
+	prep -= delta / Engine.time_scale         # real seconds, however slow the match is
+	for i in _ready_players.keys():
+		if players[i].gone():
+			_ready_players.erase(i)
+	prep_ready = [_ready_players.size(), _who_must_be_ready()]
+	if prep_ready[0] >= prep_ready[1]:
+		prep = minf(prep, COUNTDOWN)
+	if prep <= 0.0:
+		prep = 0.0
+		for p in players:
+			p.sanity = Tuning.SANITY_START
+			p.damage_dealt = 0.0
+			p.power.cd = [0.0, 0.0]
+
+## Host: this player does not need any longer.
+func ready_up(p: Player) -> void:
+	if p != null and prep > 0.0:
+		_ready_players[p.index] = true
+
+func _unhandled_input(event: InputEvent) -> void:
+	if prep <= COUNTDOWN or attract or menu_open():
+		return
+	if Binds.hit(event, "p1", "ready") or Binds.hit(event, "pad", "ready"):
+		if is_server:
+			ready_up(viewer() if viewer() != null else players[0])
+		else:
+			Net.say_ready()
+		Sfx.ui("click")
+
+var _prep_was := 0.0
+
+## Ticks for the last three seconds, and a bell when it starts.
+func _hear_countdown() -> void:
+	if prep > 0.0 and prep <= COUNTDOWN and ceili(prep) != ceili(_prep_was):
+		Sfx.ui("tick", 2.0)
+	elif prep <= 0.0 and _prep_was > 0.0:
+		Sfx.ui("toll", 0.0)
+	_prep_was = prep
+
 func menu_open() -> bool:
 	return _pause != null and _pause.is_open()
 
@@ -163,6 +228,7 @@ var _was_won := false
 
 ## The parts of the picture that depend on whose eyes these are.
 func _tick_presentation(delta: float) -> void:
+	_hear_countdown()
 	var me := viewer()
 	offered = me.nearest_possessable() if me != null and me.state == Player.State.GHOST else null
 	if me != null:
@@ -232,8 +298,8 @@ var _route_at := -1.0
 func body_route() -> PackedVector3Array:
 	if mode() != "fragments" or current_body_player == null:
 		return PackedVector3Array()
-	if absf(elapsed - _route_at) > 0.25:
-		_route_at = elapsed
+	if absf(_awake_for - _route_at) > 0.25:
+		_route_at = _awake_for
 		_route = PackedVector3Array()
 		var at := host_body.global_position
 		var left: Array = fragments.get(current_body_player.index, []).duplicate()
@@ -300,7 +366,9 @@ func _process(delta: float) -> void:
 	dim_left = maxf(0.0, dim_left - delta)
 	if not is_server:
 		return
-	if winner == null:
+	if prep > 0.0:
+		_tick_prep(delta)
+	elif winner == null:
 		elapsed += delta
 		for o in objects.duplicate():
 			if is_instance_valid(o):
@@ -424,7 +492,7 @@ func time_scale_at(pos: Vector3) -> float:
 # ---------------------------------------------------------------------------
 
 func _start_first_possession() -> void:
-	var first: Player = players[randi() % players.size()]
+	var first: Player = players[1 if Match.tutorial and players.size() > 1 else randi() % players.size()]
 	if Net.is_online:          # decided in the lobby
 		first = players[clampi(Net.config.get("starter", 0), 0, players.size() - 1)]
 	_give_body_to(first)
@@ -773,7 +841,7 @@ func _snapshot_for(peer: int) -> Dictionary:
 		"p": ps, "o": os, "x": _wrecked, "k": ks, "d": ds, "w": win_idx,
 		"f": fs, "ft": fragment_target, "bf": bfs, "fr": recalling, "dm": dim_left, "m": Net.config.match,
 		"t": NetView.now(), "ack": [mine.net_ack, NetView.now() - mine.net_ack_at] if mine != null else [0, 0.0],
-		"c": cs, "a": mine.power.net_state() if mine != null else [],
+		"pr": [prep, prep_ready[0], prep_ready[1]], "c": cs, "a": mine.power.net_state() if mine != null else [],
 	}
 
 ## Most furniture is doing nothing most of the time, and a big house has a great
@@ -888,6 +956,8 @@ func apply_snapshot(s: Dictionary) -> void:
 	_apply_books(s.k)
 	for d in s.d:
 		spawn_dust(Vector3(d[0], d[2], d[1]))
+	prep = s.pr[0]
+	prep_ready = [s.pr[1], s.pr[2]]
 	dim_left = s.get("dm", 0.0)
 	recalling = s.get("fr", 0.0)
 	winner = _player_at(s.w)
@@ -1276,9 +1346,12 @@ func _build_bot_match() -> void:
 			p.body_role_id = Match.body_role
 			p.ghost_role_id = Match.ghost_role
 		else:
-			var bot := BotInput.new(self, Match.difficulty)
-			p.setup(self, i, bot)
-			bot.me = p
+			if Match.tutorial:                # it stands still and does as it is told
+				p.setup(self, i, PlayerInput.new(PlayerInput.Device.NETWORK))
+			else:
+				var bot := BotInput.new(self, Match.difficulty)
+				p.setup(self, i, bot)
+				bot.me = p
 			p.nick = names[i - humans]
 			p.is_bot = true
 			p.body_role_id = Roles.body_roles().pick_random().id
