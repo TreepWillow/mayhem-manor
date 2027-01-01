@@ -72,6 +72,9 @@ and the one-shot "fall over" abilities on Bookshelf and Dresser.
 This means **the manor disarms itself over a long match**. Late game structurally
 favours the body, which acts as a soft pacing mechanism on match length.
 
+**Changed by the designer, 2026-12-31:** used-up things come back. In the prototype that is
+30 seconds later (a GUESS, in Settings; 0 brings back the rule above).
+
 ## Object warning states
 
 See [[Vision and Information]] for the Normal → Haunted → Attacking escalation, and

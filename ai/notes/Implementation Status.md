@@ -171,6 +171,17 @@ Asked for by the designer on 2026-12-31:
 - **Ability buttons**: three fixed places (Space, first, second), each with its name, what it does,
   and why it is dim when it is. Movement keys went to the corner, and `H` hides them.
 
+### Used-up furniture returns
+Asked for by the designer on 2026-12-31. 30 s after it is used up or broken (Settings, 0 = never):
+
+- Candles, Dishes and broken Paintings are built again where the floor plan has them.
+- Windows mend, and an empty Bookshelf or Dresser is restocked. A toppled one falls to bits
+  and a new one stands against the wall.
+- A broken Door is back on its hinges, standing open.
+- Nothing appears on top of the body: it waits until the body has moved off.
+
+Clocks no longer tick, and the countdown's ticks are much quieter.
+
 ### Menus
 Main menu (Play against bots / Share this screen / Play online / Tutorial / Settings / Quit), an in-match pause
 menu on `Esc` or gamepad Start, and a settings screen.

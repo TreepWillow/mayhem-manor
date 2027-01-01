@@ -117,6 +117,8 @@ func _host() -> void:
 	Net.rules_changed()
 	await _wait(4.0)
 
+	world._returning[world._returning.keys()[0]] = 0.0     # the candle has waited long enough
+
 	# A clone out of sight, a trap, and a Wraith that lets itself be seen.
 	me.release_object()
 	me.global_position = Vector3(3, 0, 3)
@@ -190,6 +192,8 @@ func _client() -> void:
 	await _wait(4.0)
 	check(doll.position.distance_to(was) > 1.0, "a doll walked by the host moved here too (%.1f m)" % doll.position.distance_to(was))
 	check(_first(ObjCandle) == null, "a candle that melted there is gone here")
+	await _until(func(): return _first(ObjCandle) != null)
+	check(_first(ObjCandle) != null and not _first(ObjCandle)._lit and world._wrecked.is_empty(), "and when it is made again there, it is here too")
 	check(is_equal_approx(Engine.time_scale, 0.8), "the host's game speed applies here")
 	check(world.dim_left > 0.0, "and a snuffed lamp blinds the body here")
 	check(Tuning.WIN_BODY_SECONDS == 120.0, "and so do the rest of the host's rules")

@@ -21,6 +21,7 @@ func check(cond: bool, what: String) -> void:
 func _ready() -> void:
 	Settings.ignore_saved = true
 	Tuning.INTERMISSION = 0.0
+	Tuning.RESPAWN = 0.0                # it clears things out of its way
 	Engine.max_fps = 60
 	Net.match_started.connect(func():
 		world = load("res://scenes/main.tscn").instantiate()

@@ -138,6 +138,18 @@ func secondary(_aim: Vector3) -> void:
 func steer(_move: Vector3, _delta: float) -> void:
 	pass
 
+# --- being used up (host only) ---
+
+## For how long it has been no use to anybody.
+var used_for := 0.0
+
+func used_up() -> bool:
+	return false
+
+## As good as new, where it stands.
+func mend() -> void:
+	pass
+
 # --- haunting (host only, bar the first two) ---
 
 func armed() -> bool:
@@ -257,7 +269,7 @@ func _static_cylinder(r: float, height: float) -> StaticBody3D:
 	sb.add_child(cs)
 	return sb
 
-## Remove this object from the match for good.
+## Remove this object from the match. The World builds it again after Tuning.RESPAWN.
 ##
 ## The only sanctioned way for a Possessable to leave play: it evicts its
 ## occupant, deregisters from the World, and only then frees the node. Calling

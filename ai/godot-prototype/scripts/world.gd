@@ -211,7 +211,7 @@ var _prep_was := 0.0
 ## Ticks for the last three seconds, and a bell when it starts.
 func _hear_countdown() -> void:
 	if prep > 0.0 and prep <= COUNTDOWN and ceili(prep) != ceili(_prep_was):
-		Sfx.ui("tick", 2.0)
+		Sfx.ui("tick", -14.0)
 	elif prep <= 0.0 and _prep_was > 0.0:
 		Sfx.ui("toll", 0.0)
 	_prep_was = prep
@@ -373,6 +373,7 @@ func _process(delta: float) -> void:
 		for o in objects.duplicate():
 			if is_instance_valid(o):
 				o.tick_haunt(delta)
+		_tick_returns(delta)
 		for id in clones.keys():
 			if not clones[id].step(delta):
 				clones[id].vanish()
@@ -607,12 +608,49 @@ func _on_host_gone(reason: String) -> void:
 ## possess walks into a freed instance.
 func forget_object(o: Possessable) -> void:
 	_wrecked.append(o.net_index)
+	if is_server:
+		# Never at once: a guest has to hear that it went before it can come back.
+		_returning[o.net_index] = maxf(1.5, Tuning.RESPAWN - o.used_for)
 	for n in _news:
 		n.erase(o.net_index)
 	objects.erase(o)
 	if o is ObjClock:
 		_clocks.erase(o)
 	nav_changed()
+
+var _returning := {}                  # net_index -> seconds until it is built again
+
+func _tick_returns(delta: float) -> void:
+	if Tuning.RESPAWN <= 0.0:
+		return
+	for o in objects.duplicate():
+		if is_instance_valid(o) and o.used_up():
+			o.used_for += delta
+			if o.used_for >= Tuning.RESPAWN:
+				o.mend()
+				if not o.is_queued_for_deletion():
+					o.used_for = 0.0
+	for i in _returning.keys():
+		_returning[i] -= delta
+		# Not on top of the body.
+		if _returning[i] <= 0.0 and not (level(host_body.global_position, _spot_of(i)) and flat_dist(host_body.global_position, _spot_of(i)) < 2.4):
+			_bring_back(i)
+
+## Build a destroyed object again where the floor plan has it, under its old number.
+func _bring_back(i: int) -> void:
+	_wrecked.erase(i)
+	_returning.erase(i)
+	var o := _build_object(i)
+	o.net_index = i
+	_by_net_index[i] = o
+	objects.append(o)
+	add_child(o)
+	nav_changed()
+	welcome_back(o)
+
+func welcome_back(o: Possessable) -> void:
+	Sfx.at("release", o.global_position, -6.0)
+	Fx.burst(self, o.global_position + Vector3(0, 0.9, 0), Color(0.75, 0.85, 1.0, 0.8), 24, 1.8, 0.14, 0.9, 1.2)
 
 ## Running totals for scripts/botsim.gd.
 var stat_hits := 0
@@ -923,6 +961,9 @@ func apply_snapshot(s: Dictionary) -> void:
 		p.fragments_held = e[7]
 		p.power.manifest = e[8]
 
+	for idx in _wrecked.duplicate():
+		if not idx in s.x:
+			_bring_back(idx)
 	for e in s.o:
 		var o = _by_net_index.get(e[0])
 		if o == null or not is_instance_valid(o):
@@ -1227,17 +1268,30 @@ static func make_object(kind: String) -> Possessable:
 func _build_objects() -> void:
 	for f in floors:
 		for d in f.plan.objects:
-			var o := make_object(d[0])
-			o.yaw = deg_to_rad(d[3]) if d.size() > 3 else 0.0
-			o.extra = d[4] if d.size() > 4 else ""
-			o.setup(self, spot(Vector3(d[1], f.index, d[2])))
-			if o is ObjClock:
-				_clocks.append(o)
-			_enlist(o)
+			_orders.append([d, spot(Vector3(d[1], f.index, d[2])), false])
+			_enlist(_build_object(_orders.size() - 1))
 		for d in f.plan.doors:
-			var dr := ObjDoor.new()
-			dr.setup_door(self, spot(Vector3(d[0], f.index, d[1])), d[2], d[3])
-			_enlist(dr)
+			_orders.append([d, spot(Vector3(d[0], f.index, d[1])), true])
+			_enlist(_build_object(_orders.size() - 1))
+
+var _orders := []                     # net_index -> [its line in the floor plan, where, a door?]
+
+func _spot_of(i: int) -> Vector3:
+	return _orders[i][1]
+
+func _build_object(i: int) -> Possessable:
+	var d: Array = _orders[i][0]
+	if _orders[i][2]:
+		var dr := ObjDoor.new()
+		dr.setup_door(self, _spot_of(i), d[2], d[3])
+		return dr
+	var o := make_object(d[0])
+	o.yaw = deg_to_rad(d[3]) if d.size() > 3 else 0.0
+	o.extra = d[4] if d.size() > 4 else ""
+	o.setup(self, _spot_of(i))
+	if o is ObjClock:
+		_clocks.append(o)
+	return o
 
 func _enlist(o: Possessable) -> void:
 	o.net_index = objects.size()

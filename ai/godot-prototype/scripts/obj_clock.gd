@@ -91,7 +91,6 @@ func _build_visual() -> void:
 	_light.position = Vector3(0, 1.7, 0.7)
 	_light.light_energy = 0.0
 	add_child(_light)
-	Sfx.loop_on("tick", self, -8.0)
 
 func _make_hand(length: float, wide: float, z: float) -> Node3D:
 	var pivot := Node3D.new()

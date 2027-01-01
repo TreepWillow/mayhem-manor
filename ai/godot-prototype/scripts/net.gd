@@ -15,7 +15,7 @@ extends Node
 ## one and calls host_with() or join_with(). Nothing past that point can tell.
 
 ## Raise this whenever two copies of the game stop being able to play together.
-const VERSION := 5
+const VERSION := 6
 const PORT := 7717
 const MAX_PLAYERS := 8           # ai/notes: the design targets 2-8
 const SERVER_ID := 1

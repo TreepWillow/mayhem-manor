@@ -214,6 +214,9 @@ abilities on Bookshelf and Dresser are all consumed. Over a long match the manor
 out of weapons and tilts toward the body — a built-in pacing mechanism that stops
 matches stalling forever.
 
+*No longer so since 2026-12-31: they return after 30 s. In 24 bot matches each way, possessions
+lasted as long as before and nothing stalled.*
+
 This is currently incidental. It is worth making it deliberate and tuning it, because
 it is doing real work.
 

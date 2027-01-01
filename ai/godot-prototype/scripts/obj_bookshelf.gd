@@ -5,7 +5,7 @@ extends Possessable
 ## "fall over" that turns it into a breakable blocker.
 ##
 ## Tests two things at once: sustained pressure, and a consumable that
-## permanently disarms a piece of the manor.
+## disarms a piece of the manor for a while.
 
 ## It topples forwards, off its wall and across the lane it was standing over.
 const HEIGHT := 2.1
@@ -99,13 +99,24 @@ func verbs() -> Array:
 	return ["Throw a book", "Topple"]
 
 func about() -> Array:
-	return ["%d %s left. Aim with the mouse" % [books, ammo_name], "Falls on anyone close. Only once"]
+	return ["%d %s left. Aim with the mouse" % [books, ammo_name], "Falls on anyone close. Gone for a while"]
 
 func second_waits() -> String:
 	return "Already fallen" if fallen else ""
 
 func can_possess() -> bool:
 	return occupant == null and not fallen
+
+func used_up() -> bool:
+	return fallen or books <= 0
+
+## Standing, it is only restocked. Fallen, it falls to bits, and a new one is
+## built against the wall.
+func mend() -> void:
+	if fallen:
+		destroy()
+	else:
+		books = Tuning.SHELF_MAGAZINE
 
 func can_release() -> bool:
 	return _windup <= 0.0
@@ -200,6 +211,7 @@ func _throw() -> void:
 
 func _fall_over() -> void:
 	fallen = true
+	used_for = 0.0
 	# Damage anything caught underneath.
 	if body() != null and dist_to_body() <= Tuning.SHELF_FALL_RADIUS:
 		hit_body(Tuning.SHELF_FALL_DAMAGE)

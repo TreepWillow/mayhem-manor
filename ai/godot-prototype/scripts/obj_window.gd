@@ -1,7 +1,7 @@
 class_name ObjWindow
 extends Possessable
 
-## Window -- one use: a cone of stained glass, straight out into the room. It is
+## Window -- one use, until it mends: a cone of stained glass, straight out into the room. It is
 ## fixed to its wall and cannot aim, so it is all about who walks past.
 
 const LO := 0.75
@@ -28,7 +28,7 @@ func verbs() -> Array:
 	return ["Shatter", "--"]
 
 func about() -> Array:
-	return ["Sprays glass in front. Only once", ""]
+	return ["Sprays glass in front. Then it has to mend", ""]
 
 func _build_visual() -> void:
 	rotation.y = yaw
@@ -70,6 +70,12 @@ func _build_visual() -> void:
 
 func can_possess() -> bool:
 	return occupant == null and not spent
+
+func used_up() -> bool:
+	return spent
+
+func mend() -> void:
+	spent = false
 
 func is_ready() -> bool:
 	return not spent and _windup <= 0.0
@@ -128,6 +134,8 @@ func _process(delta: float) -> void:
 		world.shake(0.5, global_position)
 		for q in [[Color(1.0, 0.3, 0.3), -0.4], [Color(0.4, 0.55, 1.0), 0.0], [Color(1.0, 0.8, 0.3), 0.4]]:
 			Fx.spray(world, global_position + _out() * 0.2 + Vector3(0, 1.5, 0), _out().rotated(Vector3.UP, q[1]), q[0], 34, 9.0, 22.0, 0.11, 0.6)
+	elif _was_spent and not spent:
+		world.welcome_back(self)
 	_was_spent = spent
 	_glass.visible = not spent
 	_light.light_energy = 0.25 if spent else 0.7 + (3.0 * (1.0 - _windup / Tuning.WINDOW_WINDUP) if _windup > 0.0 else 0.0)

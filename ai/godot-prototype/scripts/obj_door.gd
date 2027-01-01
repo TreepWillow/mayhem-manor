@@ -102,6 +102,15 @@ func leaf_rect() -> Rect2:
 func can_possess() -> bool:
 	return occupant == null and not _broken
 
+func used_up() -> bool:
+	return _broken
+
+## Back on its hinges, and open: it must not shut anybody in.
+func mend() -> void:
+	_broken = false
+	_break_hits = 0
+	open = true
+
 func primary(_aim: Vector3) -> void:
 	if _broken or _toggle_cd > 0.0 or locked:
 		return
@@ -164,6 +173,8 @@ func _animate(delta: float) -> void:
 		Sfx.at("wood_break", global_position, 4.0)
 		world.shake(0.4, global_position)
 		Fx.burst(world, global_position + Vector3(0, 1.1, 0), Color(0.55, 0.38, 0.22, 0.7), 40, 5.0, 0.2, 0.9, -8.0, true)
+	elif _seen[2] and not _broken:
+		world.welcome_back(self)
 	elif _break_hits > _seen[3]:
 		Sfx.at("wood_hit", global_position, 2.0)
 		world.shake(0.2, global_position)

@@ -239,6 +239,13 @@ static func knobs() -> Array:
 			"setter": func(v): Tuning.INTERMISSION = v,
 		},
 		{
+			"key": "respawn", "rule": true, "label": "Used-up furniture returns after", "type": "float",
+			"min": 0.0, "max": 120.0, "step": 5.0, "unit": "s",
+			"note": "Candles, dishes, windows, toppled shelves, and anything the body has broken. 0 means gone for the rest of the match.",
+			"getter": func(): return Tuning.RESPAWN,
+			"setter": func(v): Tuning.RESPAWN = v,
+		},
+		{
 			"key": "win_seconds", "rule": true, "label": "Body time to win", "type": "float",
 			"min": 20.0, "max": 180.0, "step": 10.0, "unit": "s",
 			"note": "The stand-in for memory fragments and the escape. Shorter matches, more exchanges seen per session.",

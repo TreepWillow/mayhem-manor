@@ -28,6 +28,8 @@ func _ready() -> void:
 			await _close()
 	if only.is_empty():
 		await _objects()
+		for id in Maps.ORDER:
+			await _returns(id)
 	print("\n=====================================\n%d checks, %d failures\n" % [checks, failures])
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -132,6 +134,59 @@ func _plan_checks() -> void:
 # ---------------------------------------------------------------------------
 
 const STEP := 1.0 / 60.0
+
+## Use up or break one of everything that can be, and wait.
+func _returns(id: String) -> void:
+	await _open(id)
+	print("\n--- %s: used up, and back ---" % Maps.get_map(id).name)
+	_body_to(Vector3(-50, 0, -50))                # out of everybody's way
+	var gone := {}                                # net_index -> [script, where, turned]
+	var later := func(s: float) -> void:
+		for i in roundi(s * 10.0):
+			w._tick_returns(0.1)
+		await get_tree().process_frame
+		await get_tree().process_frame
+	for script in [ObjCandle, ObjDishes, ObjBookshelf, ObjDresser, ObjPainting, ObjWindow, ObjDoor]:
+		var o := _first(script)
+		if o == null:
+			continue
+		gone[o.net_index] = [script, o.position, o.yaw]
+		match script:
+			ObjWindow: o.spent = true
+			ObjDoor: o._broken = true
+			ObjBookshelf, ObjDresser: o._fall_over()
+			_: o.destroy()
+	var count := w._by_net_index.size()
+	await later.call(Tuning.RESPAWN - 3.0)
+	check(gone.keys().all(func(i): return not is_instance_valid(w._by_net_index[i]) or not w._by_net_index[i].can_possess()), "%d used-up things are no use for a while" % gone.size())
+	await later.call(6.0)
+	var bad := []
+	for i in gone:
+		var o = w._by_net_index[i]
+		if not is_instance_valid(o) or o.net_index != i or not o.can_possess() or not w.objects.has(o) or not is_instance_of(o, gone[i][0]) \
+				or o.position != gone[i][1] or o.yaw != gone[i][2] or o.used_up():
+			bad.append(i)
+	check(bad.is_empty() and w.objects.size() == count and w._wrecked.is_empty(), "then every one is back where it was, as good as new %s" % [bad])
+	var shelf: ObjBookshelf = _first(ObjBookshelf)
+	if shelf != null:
+		shelf.books = 0
+		await later.call(Tuning.RESPAWN + 0.2)
+		check(shelf == _first(ObjBookshelf) and shelf.books == Tuning.SHELF_MAGAZINE, "an empty shelf fills up again")
+		var at := shelf.position
+		var i := shelf.net_index
+		shelf.destroy()
+		_body_to(at + Vector3(0.5, 0, 0.5))
+		await later.call(Tuning.RESPAWN + 5.0)
+		check(w._wrecked == [i], "nothing comes back on top of the body")
+		_body_to(Vector3(-50, 0, -50))
+		await later.call(0.2)
+		check(w._wrecked.is_empty(), "it waits until the body has moved off")
+	Tuning.RESPAWN = 0.0
+	_first(ObjCandle if _first(ObjCandle) != null else ObjPainting).destroy()
+	await later.call(200.0)
+	check(w._wrecked.size() == 1, "and set to 0, gone is gone")
+	Tuning.RESPAWN = 30.0
+	await _close()
 
 func _first(script: Script) -> Possessable:
 	for o in w.objects:

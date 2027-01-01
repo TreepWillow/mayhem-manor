@@ -56,7 +56,7 @@ succession order, the Sanity refund on ejection, carry-in, contact-range
 possession, dodge cooldown asymmetry, the Clock's time scaling, remapping keys. 73 checks.
 Run it after changing anything in `scripts/`.
 
-Every floor plan, and what every possessable does (98 checks):
+Every floor plan, and what every possessable does (122 checks):
 
 ```bash
 godot --headless --path ai/godot-prototype scenes/maptest.tscn
@@ -441,8 +441,8 @@ The first four were chosen to test a different verb each:
   and pulls back before committing, because the design's stated goal is
   *prediction rather than unavoidable damage*.
 - **Bookshelf** — throws books from a finite magazine; secondary topples it into a
-  breakable blocker. Tests sustained chip damage and a consumable that permanently
-  disarms part of the manor.
+  breakable blocker. Tests sustained chip damage and a consumable that disarms
+  part of the manor for a while.
 - **Door** — open/close and lock. Tests route denial with no damage attached. A
   closed unlocked door opens when the body shoves it; a locked one takes three.
 - **Clock** — an aura that slows **everything** inside it, including other ghosts'
