@@ -61,7 +61,7 @@ func step(delta: float) -> bool:
 			if World.flat_dist(other, hb) < World.flat_dist(_goal, hb):
 				_goal = other
 		_run = randf() < 0.5
-	var pace := (Tuning.GHOST_RUN_SPEED if _run else Tuning.GHOST_WALK_SPEED) * Tuning.CLONE_PACE * Tuning.MOVE_SPEED
+	var pace := (Tuning.CLONE_RUN_SPEED if _run else Tuning.GHOST_WALK_SPEED * Tuning.CLONE_PACE) * Tuning.MOVE_SPEED
 	position = position.move_toward(_goal, pace * d)
 	if _run:
 		_dust -= d

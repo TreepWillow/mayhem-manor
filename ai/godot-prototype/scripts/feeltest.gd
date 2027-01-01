@@ -230,6 +230,8 @@ func _host() -> void:
 ## Follow something for a while: how even its steps are.
 func _watch(what: String, where: Callable, secs: float, most_uneven: float) -> void:
 	var steps := []
+	# Start on a fresh frame, or the first step is always nothing.
+	await get_tree().process_frame
 	var was: Vector3 = where.call()
 	var t := Time.get_ticks_usec()
 	var from := t
@@ -307,3 +309,9 @@ func _client() -> void:
 	await _lag("your ghost", me, ghost, 70.0)
 	await _wait(0.4)
 	await _watch("your ghost", ghost, 2.5, 0.15)
+	# And back the other way, as fast as a ghost goes, but not as far as the mirror.
+	me.input.net_move = Vector3.LEFT
+	me.input.net_buttons = 1 << PlayerInput.A_RUN
+	await _wait(0.4)
+	await _watch("your ghost, rushing", func() -> Vector3: return -me.smooth_position(), 1.0, 0.15)
+	me.input.net_buttons = 0

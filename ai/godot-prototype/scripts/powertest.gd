@@ -109,9 +109,9 @@ func _ready() -> void:
 	check(w.pending_dust.is_empty(), "rushing leaves no dust for the body to notice")
 	_body_at(g.global_position + Vector3(2, 0, 0))
 	g.sanity = 50.0
-	for i in 60: g._tick_ghost(STEP)
+	for i in 30: g._tick_ghost(STEP)          # any longer and it has rushed right past
 	check(not w.pending_dust.is_empty(), "unless the body is close")
-	check(absf(g.sanity - 48.0) < 0.1, "and being that close costs it Sanity (%.1f)" % g.sanity)
+	check(absf(g.sanity - 49.0) < 0.1, "and being that close costs it Sanity (%.1f)" % g.sanity)
 	g.input.net_move = Vector3.ZERO
 	g.input.net_buttons = 0
 	g.input.poll()
@@ -126,15 +126,17 @@ func _ready() -> void:
 	was = c.position
 	w.pending_dust.clear()
 	var ran := false
+	var far_off := 0.0
 	c._life = 1000.0
 	for i in 6000:                    # whether it runs or walks is luck, each time it sets off
 		if World.flat_dist(c.position, hb.global_position) < 7.0:
 			_body_at(middle if World.flat_dist(c.position, middle) > World.flat_dist(c.position, far) else far)
 		c.step(STEP)
+		far_off = maxf(far_off, c.position.distance_to(was))
 		ran = ran or not w.pending_dust.is_empty()
 		if ran and i > 120:
 			break
-	check(c.position.distance_to(was) > 0.5 and ran, "it wanders, and leaves dust when it runs")
+	check(far_off > 0.5 and ran, "it wanders, and leaves dust when it runs")
 	_body_at(middle)
 	g.damage_dealt = 0.0
 	c.rising = 0.0

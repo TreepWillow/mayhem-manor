@@ -78,11 +78,13 @@ func _online(host: bool) -> void:
 		await _wait(0.02)
 	await _wait(1.0)
 	check(w.prep > 20.0 and w.prep < 25.0 and w.prep_ready == [0, 2], "the same look round for both, %.1f s left, %s ready" % [w.prep, w.prep_ready])
+	# The two are never quite in step, so each leaves the other time to look.
 	if not host:
+		await _wait(0.5)
 		w._unhandled_input(_enter())
 	await _wait(1.0)
 	check(w.prep > 15.0 and w.prep_ready == [1, 2], "one of two being ready does not start it")
-	await _wait(0.5)
+	await _wait(1.0)
 	if host:
 		w._unhandled_input(_enter())
 	await _wait(1.0)

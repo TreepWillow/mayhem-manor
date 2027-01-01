@@ -225,8 +225,9 @@ who see the host's numbers. If somebody leaves mid-match the body never goes to 
 the host leaves, everyone returns to the menu.
 
 **Ghost speed** (designer, 2026-12-31): a ghost now drifts 10% faster than the body runs;
-it was 30% slower. Rushing is unchanged at 32% faster and still leaves dust. To watch:
-ghosts have less reason to rush, so the body may see less dust.
+it was 30% slower. Rushing was then made a real dash (also the designer): 73% faster than
+drifting, 90% faster than the body runs; it was 20% and 32%. It still leaves dust. A Shade's
+clone keeps the speed it had.
 
 **After a match** the host can start another at once or bring everybody back to the lobby,
 and the Steam lobby opens to friends again. The host can seat **NPC ghosts** in empty places,
